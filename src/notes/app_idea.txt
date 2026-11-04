@@ -25,7 +25,7 @@ ______
 - [+] Favorites
 - [+] Edit song metadata (title, artist, album)
 
-- [-] Reactive CSS (most important)
+- [-] Reactive CSS (most important), adapted for PC but mostly phone
 - [-] being able to import .mp3 songs or .mp4 videos or anything else to the app
 - [-] when importing a video from youtube, it keeps the song as a .mp3 so it plays offline without ads
 - [-] Crossfade between songs

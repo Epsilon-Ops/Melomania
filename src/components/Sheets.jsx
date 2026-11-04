@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FILE_ACCEPT, PALETTE, descendantsOf, formatTime, pathOf } from '../lib/core.js';
+import { FILE_ACCEPT, PALETTE, descendantsOf, formatTime, pathOf, uniqSorted } from '../lib/core.js';
 import { ICON_KEYS } from '../lib/icons.js';
 import { Cover, Glyph, Sheet } from './ui.jsx';
 
@@ -163,10 +163,17 @@ export function FolderSheet({ folder, parentId, folders, onClose, onSave, onDele
   );
 }
 
-export function PlaylistSheet({ playlist, onClose, onSave, onDelete, onOpenImagePicker }) {
+export function PlaylistSheet({ playlist, tracks = [], moods = [], onClose, onSave, onDelete, onOpenImagePicker }) {
   const [name, setName] = useState(playlist?.name ?? '');
   const [color, setColor] = useState(playlist?.color ?? PALETTE[1]);
   const [icon, setIcon] = useState(playlist?.icon ?? 'list');
+  const [description, setDescription] = useState(playlist?.description ?? '');
+  const [kind, setKind] = useState(playlist?.kind ?? 'manual'); // manual | smart | random
+  const [rules, setRules] = useState(playlist?.rules ?? { fav: false, hidden: false, unheard: false, genre: '', tags: [], moods: [] });
+  const [randomCount, setRandomCount] = useState(15);
+  const allTags = uniqSorted(tracks.flatMap((t) => t.tags ?? []));
+  const setRule = (patch) => setRules({ ...rules, ...patch });
+  const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   return (
     <Sheet
@@ -181,7 +188,22 @@ export function PlaylistSheet({ playlist, onClose, onSave, onDelete, onOpenImage
           ) : (
             <span />
           )}
-          <button type="button" className="btn btn--lime" disabled={!name.trim()} onClick={() => onSave({ name: name.trim(), color, icon })}>
+          <button
+            type="button"
+            className="btn btn--lime"
+            disabled={!name.trim()}
+            onClick={() =>
+              onSave({
+                name: name.trim(),
+                color,
+                icon,
+                description: description.trim(),
+                kind: kind === 'random' ? 'manual' : kind,
+                rules: kind === 'smart' ? rules : null,
+                randomCount: kind === 'random' && !playlist ? randomCount : 0,
+              })
+            }
+          >
             Enregistrer
           </button>
         </>
@@ -197,6 +219,60 @@ export function PlaylistSheet({ playlist, onClose, onSave, onDelete, onOpenImage
         <label htmlFor="pl-name">Nom</label>
         <input id="pl-name" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
       </div>
+      <div className="field">
+        <label htmlFor="pl-desc">Description</label>
+        <textarea id="pl-desc" className="input textarea" rows={2} maxLength={240} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+      <div className="field">
+        <span className="field-label">Type</span>
+        <div className="chips" role="group" aria-label="Type de playlist">
+          {[
+            { id: 'manual', label: 'Manuelle' },
+            { id: 'smart', label: 'Intelligente (règles)' },
+            ...(playlist ? [] : [{ id: 'random', label: 'Aléatoire' }]),
+          ].map((k) => (
+            <button key={k.id} type="button" className={`chip${kind === k.id ? ' is-on' : ''}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
+              {k.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {kind === 'smart' && (
+        <div className="rules">
+          <label className="check-row"><input type="checkbox" checked={rules.fav} onChange={(e) => setRule({ fav: e.target.checked })} /><span>Seulement les favoris</span></label>
+          <label className="check-row"><input type="checkbox" checked={rules.unheard} onChange={(e) => setRule({ unheard: e.target.checked })} /><span>Jamais écoutés</span></label>
+          <label className="check-row"><input type="checkbox" checked={rules.hidden === false} onChange={(e) => setRule({ hidden: e.target.checked ? false : undefined })} /><span>Sans les titres masqués</span></label>
+          <div className="field">
+            <label htmlFor="rule-genre">Genre contient</label>
+            <input id="rule-genre" className="input" value={rules.genre} onChange={(e) => setRule({ genre: e.target.value })} placeholder="Jazz, rock…" />
+          </div>
+          <span className="field-label">Tags (tous requis)</span>
+          <div className="chips">
+            {allTags.map((t) => (
+              <button key={t} type="button" className={`chip is-tag${rules.tags.includes(t) ? ' is-on' : ''}`} aria-pressed={rules.tags.includes(t)} onClick={() => setRule({ tags: toggleIn(rules.tags, t) })}>
+                #{t}
+              </button>
+            ))}
+          </div>
+          <span className="field-label">Humeurs (au moins une)</span>
+          <div className="chips">
+            {moods.map((m) => (
+              <button key={m.id} type="button" className={`chip${rules.moods.includes(m.id) ? ' is-on' : ''}`} onClick={() => setRule({ moods: toggleIn(rules.moods, m.id) })}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {kind === 'random' && !playlist && (
+        <div className="field">
+          <label htmlFor="rand-n">Nombre de titres au hasard · {randomCount}</label>
+          <input id="rand-n" type="range" min="5" max="60" step="5" value={randomCount} onChange={(e) => setRandomCount(Number(e.target.value))} />
+        </div>
+      )}
+
       <div className="field">
         <span className="field-label">Couleur</span>
         <Swatches value={color} onChange={setColor} />
@@ -259,7 +335,7 @@ export function MoodSheet({ mood, onClose, onSave, onDelete }) {
   );
 }
 
-export function TrackSheet({ track, folders, moods, genres, allTags, coverUrl, onClose, onSave, onToggleFolder, onOpenImagePicker, onOpenLyrics, onRemoveImage, onDelete }) {
+export function TrackSheet({ track, folders, moods, genres, allTags, coverUrl, onClose, onSave, onToggleFolder, onOpenImagePicker, onOpenLyrics, onRemoveImage, onToggleHidden, onDelete }) {
   const [title, setTitle] = useState(track.title);
   const [artists, setArtists] = useState(track.artists);
   const [album, setAlbum] = useState(track.album ?? '');
@@ -317,6 +393,9 @@ export function TrackSheet({ track, folders, moods, genres, allTags, coverUrl, o
               Retirer l’image
             </button>
           )}
+          <button type="button" className="link-btn" onClick={onToggleHidden}>
+            {track.hidden ? 'Ré-afficher ce titre' : 'Masquer ce titre (sans le supprimer)'}
+          </button>
           <button type="button" className="link-btn" onClick={onOpenLyrics}>
             Paroles et synchronisation
           </button>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { usePlayback } from '../hooks/usePlayback.js';
+import { useSettings } from '../hooks/useSettings.js';
 
 import {
   DEFAULT_MOODS,
@@ -8,34 +9,29 @@ import {
   descendantsOf,
   isMediaFile,
   isVideoFile,
+  matchesRules,
   moveItem,
   parseYouTubeId,
   uid,
   uniqSorted,
 } from '../lib/core.js';
-
 import { deleteFile, getFile, putFile } from '../lib/db.js';
-
 import { fetchYouTubeMeta, thumbFor } from '../lib/youtube.js';
+import { shuffled } from '../services/audio/QueueManager.js';
 
 import { Glyph, Mascot } from '../components/ui.jsx';
-
 import Nav from '../components/Nav.jsx';
-
 import Home, { MoodsPage, MorePage } from '../components/Home.jsx';
-
-import Library, {
-  FavoritesPage,
-  HistoryPage,
-  VideosPage,
-} from '../components/Library.jsx';
-
+import Library, { FavoritesPage, HistoryPage, VideosPage } from '../components/Library.jsx';
 import Folders from '../components/Folders.jsx';
 import Playlists from '../components/Playlists.jsx';
 import ImagesPage from '../components/Images.jsx';
 import SearchPage from '../components/Search.jsx';
 import Player from '../components/Player.jsx';
 import VideoScreen from '../components/VideoScreen.jsx';
+import StatsPage from '../components/Stats.jsx';
+import { AlbumsPage, ArtistsPage, CollectionDetail, DuplicatesPage, TrashPage } from '../components/Extras.jsx';
+import { EqualizerSheet, QueueSheet, SettingsSheet, BatchPlaylistSheet } from '../components/SettingsSheets.jsx';
 
 import {
   AddSheet,
@@ -52,6 +48,8 @@ import {
 
 const KEY = 'melomania:v3';
 const OLD_KEY = 'melomania:v2';
+const TRASH_MS = 24 * 3600 * 1000;
+const HISTORY_MAX = 2000;
 
 const EMPTY = {
   tracks: [],
@@ -62,6 +60,7 @@ const EMPTY = {
   imageFolders: [],
   history: [],
   customOrder: [],
+  trash: [],
 };
 
 const TRACK_DEFAULTS = {
@@ -70,13 +69,16 @@ const TRACK_DEFAULTS = {
   tags: [],
   moods: [],
   fav: false,
+  favAt: 0,
+  hidden: false,
   imageId: null,
   duration: 0,
   lyrics: null,
   coverUrl: null,
+  updatedAt: 0,
 };
 
-// Lit l'état v3, ou convertit l'état v2 (dossiers sans liste de titres, pochettes locales).
+// Lit l'état v3 (ou convertit l'état v2) et complète les champs ajoutés en v4.
 function migrate(raw) {
   if (!raw) return null;
   if (raw.version === 3 || raw.playlists) {
@@ -84,10 +86,12 @@ function migrate(raw) {
       ...EMPTY,
       ...raw,
       tracks: (raw.tracks ?? []).map((t) => ({ ...TRACK_DEFAULTS, ...t })),
+      playlists: (raw.playlists ?? []).map((p) => ({ description: '', kind: 'manual', rules: null, ...p })),
       moods: raw.moods?.length ? raw.moods : DEFAULT_MOODS,
+      history: (raw.history ?? []).map((h) => ({ sec: 0, skipped: false, ...h })),
+      trash: raw.trash ?? [],
     };
   }
-  // v2
   const tracks = (raw.tracks ?? []).map((t) => ({
     ...TRACK_DEFAULTS,
     id: t.id,
@@ -114,7 +118,7 @@ function migrate(raw) {
     folders,
     moods: raw.moods?.length ? raw.moods : DEFAULT_MOODS,
     images,
-    history: (raw.recent ?? []).map((id) => ({ id, at: Date.now() })),
+    history: (raw.recent ?? []).map((id) => ({ id, at: Date.now(), sec: 0, skipped: false })),
   };
 }
 
@@ -124,19 +128,50 @@ function reducer(s, a) {
       return a.state;
     case 'addTracks':
       return { ...s, tracks: [...a.tracks, ...s.tracks] };
-    case 'updateTrack':
-      return { ...s, tracks: s.tracks.map((t) => (t.id === a.id ? { ...t, ...a.patch } : t)) };
-    case 'removeTrack':
+    case 'updateTrack': {
+      const stamp = a.touch === false ? {} : { updatedAt: Date.now() };
+      return { ...s, tracks: s.tracks.map((t) => (t.id === a.id ? { ...t, ...a.patch, ...stamp } : t)) };
+    }
+    case 'updateTracks':
       return {
         ...s,
-        tracks: s.tracks.filter((t) => t.id !== a.id),
+        tracks: s.tracks.map((t) => (a.ids.includes(t.id) ? { ...t, ...a.patch, updatedAt: Date.now() } : t)),
+      };
+    case 'removeTrack': {
+      const t = s.tracks.find((x) => x.id === a.id);
+      if (!t) return s;
+      const memberships = {
+        folders: s.folders.filter((f) => f.trackIds.includes(a.id)).map((f) => f.id),
+        playlists: s.playlists.filter((p) => p.trackIds.includes(a.id)).map((p) => p.id),
+      };
+      return {
+        ...s,
+        tracks: s.tracks.filter((x) => x.id !== a.id),
         folders: s.folders.map((f) => ({ ...f, trackIds: f.trackIds.filter((x) => x !== a.id) })),
         playlists: s.playlists.map((p) => ({ ...p, trackIds: p.trackIds.filter((x) => x !== a.id) })),
         customOrder: s.customOrder.filter((x) => x !== a.id),
-        history: s.history.filter((h) => h.id !== a.id),
+        trash: [{ track: t, at: Date.now(), memberships }, ...s.trash],
       };
+    }
+    case 'restoreTrack': {
+      const item = s.trash.find((x) => x.track.id === a.id);
+      if (!item) return s;
+      const { track, memberships } = item;
+      return {
+        ...s,
+        tracks: [track, ...s.tracks],
+        folders: s.folders.map((f) => (memberships.folders.includes(f.id) ? { ...f, trackIds: [...f.trackIds, track.id] } : f)),
+        playlists: s.playlists.map((p) => (memberships.playlists.includes(p.id) ? { ...p, trackIds: [...p.trackIds, track.id] } : p)),
+        trash: s.trash.filter((x) => x.track.id !== a.id),
+      };
+    }
+    case 'purgeTrash':
+      return { ...s, trash: s.trash.filter((x) => !a.ids.includes(x.track.id)) };
     case 'toggleFav':
-      return { ...s, tracks: s.tracks.map((t) => (t.id === a.id ? { ...t, fav: !t.fav } : t)) };
+      return {
+        ...s,
+        tracks: s.tracks.map((t) => (t.id === a.id ? { ...t, fav: !t.fav, favAt: !t.fav ? Date.now() : 0 } : t)),
+      };
     case 'setCustomOrder':
       return { ...s, customOrder: a.ids };
     case 'upsertFolder': {
@@ -152,12 +187,8 @@ function reducer(s, a) {
       return { ...s, folders: s.folders.filter((f) => !ids.includes(f.id)) };
     }
     case 'reorderFolders': {
-      // a.ids = nouvel ordre des frères (même parent)
       const order = new Map(a.ids.map((id, i) => [id, i]));
-      return {
-        ...s,
-        folders: s.folders.map((f) => (order.has(f.id) ? { ...f, order: order.get(f.id) } : f)),
-      };
+      return { ...s, folders: s.folders.map((f) => (order.has(f.id) ? { ...f, order: order.get(f.id) } : f)) };
     }
     case 'toggleFolderTrack':
       return {
@@ -167,9 +198,7 @@ function reducer(s, a) {
             ? f
             : {
                 ...f,
-                trackIds: f.trackIds.includes(a.trackId)
-                  ? f.trackIds.filter((x) => x !== a.trackId)
-                  : [...f.trackIds, a.trackId],
+                trackIds: f.trackIds.includes(a.trackId) ? f.trackIds.filter((x) => x !== a.trackId) : [...f.trackIds, a.trackId],
               }
         ),
       };
@@ -177,7 +206,7 @@ function reducer(s, a) {
       return { ...s, folders: s.folders.map((f) => (f.id === a.folderId ? { ...f, trackIds: a.ids } : f)) };
     case 'upsertPlaylist': {
       const exists = s.playlists.some((p) => p.id === a.playlist.id);
-      const pl = { trackIds: [], addedAt: Date.now(), ...a.playlist };
+      const pl = { trackIds: [], addedAt: Date.now(), description: '', kind: 'manual', rules: null, ...a.playlist };
       return {
         ...s,
         playlists: exists ? s.playlists.map((p) => (p.id === pl.id ? { ...p, ...a.playlist } : p)) : [pl, ...s.playlists],
@@ -189,10 +218,7 @@ function reducer(s, a) {
       return { ...s, playlists: s.playlists.map((p) => (p.id === a.id ? { ...p, trackIds: a.ids } : p)) };
     case 'upsertMood': {
       const exists = s.moods.some((m) => m.id === a.mood.id);
-      return {
-        ...s,
-        moods: exists ? s.moods.map((m) => (m.id === a.mood.id ? a.mood : m)) : [...s.moods, a.mood],
-      };
+      return { ...s, moods: exists ? s.moods.map((m) => (m.id === a.mood.id ? a.mood : m)) : [...s.moods, a.mood] };
     }
     case 'removeMood':
       return {
@@ -202,41 +228,47 @@ function reducer(s, a) {
       };
     case 'upsertImage': {
       const exists = s.images.some((i) => i.id === a.image.id);
+      return { ...s, images: exists ? s.images.map((i) => (i.id === a.image.id ? { ...i, ...a.image } : i)) : [...s.images, a.image] };
+    }
+    case 'removeImages':
       return {
         ...s,
-        images: exists ? s.images.map((i) => (i.id === a.image.id ? { ...i, ...a.image } : i)) : [...s.images, a.image],
+        images: s.images.filter((i) => !a.ids.includes(i.id)),
+        tracks: s.tracks.map((t) => (a.ids.includes(t.imageId) ? { ...t, imageId: null } : t)),
+        playlists: s.playlists.map((p) => (a.ids.includes(p.imageId) ? { ...p, imageId: null } : p)),
       };
-    }
-    case 'removeImages': {
-      const ids = a.ids;
-      return {
-        ...s,
-        images: s.images.filter((i) => !ids.includes(i.id)),
-        tracks: s.tracks.map((t) => (ids.includes(t.imageId) ? { ...t, imageId: null } : t)),
-        playlists: s.playlists.map((p) => (ids.includes(p.imageId) ? { ...p, imageId: null } : p)),
-      };
-    }
     case 'upsertImageFolder': {
       const exists = s.imageFolders.some((f) => f.id === a.folder.id);
       return {
         ...s,
-        imageFolders: exists
-          ? s.imageFolders.map((f) => (f.id === a.folder.id ? { ...f, ...a.folder } : f))
-          : [...s.imageFolders, a.folder],
+        imageFolders: exists ? s.imageFolders.map((f) => (f.id === a.folder.id ? { ...f, ...a.folder } : f)) : [...s.imageFolders, a.folder],
       };
     }
     case 'removeImageFolders':
-      return {
-        ...s,
-        imageFolders: s.imageFolders.filter((f) => !a.ids.includes(f.id)),
-      };
+      return { ...s, imageFolders: s.imageFolders.filter((f) => !a.ids.includes(f.id)) };
     case 'played': {
       const last = s.history[0];
       if (last && last.id === a.id && Date.now() - last.at < 20000) return s;
-      return { ...s, history: [{ id: a.id, at: Date.now() }, ...s.history].slice(0, 300) };
+      return { ...s, history: [{ id: a.id, at: Date.now(), sec: 0, skipped: false }, ...s.history].slice(0, HISTORY_MAX) };
+    }
+    case 'addListen': {
+      // Ajoute le temps écouté à la lecture la plus récente de ce titre.
+      const idx = s.history.slice(0, 3).findIndex((h) => h.id === a.id);
+      if (idx < 0) return s;
+      const history = s.history.map((h, i) => (i === idx ? { ...h, sec: (h.sec || 0) + a.sec, skipped: h.skipped || a.skipped } : h));
+      return { ...s, history };
     }
     case 'clearHistory':
       return { ...s, history: [] };
+    case 'mergeBackup':
+      return {
+        ...s,
+        tracks: [...s.tracks, ...a.tracks.filter((t) => !s.tracks.some((x) => x.id === t.id))],
+        folders: [...s.folders, ...a.folders.filter((f) => !s.folders.some((x) => x.id === f.id))],
+        playlists: [...s.playlists, ...a.playlists.filter((p) => !s.playlists.some((x) => x.id === p.id))],
+        moods: [...s.moods, ...a.moods.filter((m) => !s.moods.some((x) => x.id === m.id))],
+        history: [...a.history, ...s.history].sort((x, y) => y.at - x.at).slice(0, HISTORY_MAX),
+      };
     default:
       return s;
   }
@@ -246,7 +278,8 @@ const cleanName = (name) => name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').tri
 
 export default function App() {
   const [state, dispatch] = useReducer(reducer, EMPTY);
-  const { tracks, folders, playlists, moods, images, imageFolders, history: playHistory, customOrder } = state;
+  const { tracks, folders, playlists, moods, images, imageFolders, history, customOrder, trash } = state;
+  const [settings, setSettings] = useSettings();
   const [loaded, setLoaded] = useState(false);
   const [version, setVersion] = useState(0);
   const [route, setRoute] = useState({ name: 'home' });
@@ -256,15 +289,17 @@ export default function App() {
   const [videoAudio, setVideoAudio] = useState(false);
   const [toast, setToast] = useState(null);
   const [dragging, setDragging] = useState(false);
+  const [statsPeriod, setStatsPeriod] = useState('week');
   const mediaUrls = useRef(new Map());
   const imgUrls = useRef(new Map());
 
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks]);
+  const heardIds = useMemo(() => new Set(history.map((h) => h.id)), [history]);
 
   const notify = useCallback((text) => setToast({ id: uid('n'), text }), []);
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2400);
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -274,8 +309,10 @@ export default function App() {
     byId,
     srcFor,
     notify,
+    settings,
     onPlayed: (id) => dispatch({ type: 'played', id }),
-    onMeta: (id, d) => dispatch({ type: 'updateTrack', id, patch: { duration: d } }),
+    onMeta: (id, d) => dispatch({ type: 'updateTrack', id, patch: { duration: d }, touch: false }),
+    onListen: (id, sec, skipped) => dispatch({ type: 'addListen', id, sec, skipped }),
   });
 
   const coverOf = (t) => {
@@ -285,7 +322,7 @@ export default function App() {
     return null;
   };
 
-  // Démarrage : état sauvegardé puis fichiers (médias et images) depuis IndexedDB.
+  // Démarrage : état sauvegardé, fichiers depuis IndexedDB, purge de la corbeille expirée.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -295,7 +332,12 @@ export default function App() {
       } catch {
         stored = null;
       }
-      if (stored) dispatch({ type: 'load', state: stored });
+      if (stored) {
+        const expired = stored.trash.filter((x) => Date.now() - x.at > TRASH_MS);
+        stored.trash = stored.trash.filter((x) => Date.now() - x.at <= TRASH_MS);
+        for (const x of expired) await deleteFile(x.track.id).catch(() => {});
+        dispatch({ type: 'load', state: stored });
+      }
       for (const t of stored?.tracks ?? []) {
         if (t.type === 'youtube') continue;
         try {
@@ -325,7 +367,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded) return undefined;
     const t = setTimeout(() => {
       try {
         localStorage.setItem(KEY, JSON.stringify({ version: 3, ...state }));
@@ -338,8 +380,8 @@ export default function App() {
 
   // Routes : pushState pour que le retour arrière (et le geste Android) fonctionne.
   const go = (r, replace = false) => {
-    if (replace) history.replaceState(r, '');
-    else history.pushState(r, '');
+    if (replace) window.history.replaceState(r, '');
+    else window.history.pushState(r, '');
     setRoute(r);
     window.scrollTo?.({ top: 0 });
   };
@@ -356,6 +398,7 @@ export default function App() {
   };
   useEffect(() => {
     if (pb.playing && videoAudio) setVideoAudio(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pb.playing]);
   const setVideoAudioOn = (on) => {
     setVideoAudio(on);
@@ -369,13 +412,12 @@ export default function App() {
     else pb.play(id, ids);
   };
 
+  // Raccourcis clavier : Espace, ← et → (15 s), Échap.
   useEffect(() => {
     const onKey = (e) => {
       if (videoId || document.querySelector('[data-modal="open"]')) return;
       const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
-        if (!(tag === 'INPUT' && e.target.type === 'range')) return;
-      }
+      if ((tag === 'INPUT' && e.target.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Space' && pb.current) {
         e.preventDefault();
@@ -416,6 +458,7 @@ export default function App() {
           title: cleanName(file.name),
           artists: 'Artiste inconnu',
           addedAt: Date.now(),
+          updatedAt: Date.now(),
         });
       }
     } catch {
@@ -423,7 +466,10 @@ export default function App() {
     }
     if (created.length) {
       dispatch({ type: 'addTracks', tracks: created });
-      if (folderId) dispatch({ type: 'setFolderTracks', folderId, ids: [...created.map((t) => t.id), ...(folders.find((f) => f.id === folderId)?.trackIds ?? [])] });
+      if (folderId) {
+        const f = folders.find((x) => x.id === folderId);
+        dispatch({ type: 'setFolderTracks', folderId, ids: [...created.map((t) => t.id), ...(f?.trackIds ?? [])] });
+      }
     }
     const skipped = files.length - media.length;
     if (created.length === 1 && !skipped) {
@@ -450,6 +496,7 @@ export default function App() {
           artists: meta?.artists ?? 'YouTube',
           coverUrl: thumbFor(ytId),
           addedAt: Date.now(),
+          updatedAt: Date.now(),
         },
       ],
     });
@@ -486,27 +533,35 @@ export default function App() {
 
   const removeImageFolder = (id) => {
     const ids = descendantsOf(imageFolders, id);
-    const imgIds = images.filter((i) => ids.includes(i.parentId)).map((i) => i.id);
-    removeImages(imgIds);
+    removeImages(images.filter((i) => ids.includes(i.parentId)).map((i) => i.id));
     dispatch({ type: 'removeImageFolders', ids });
     notify('Dossier d’images supprimé');
   };
 
-  const setTrackImage = (trackId, imageId) => {
-    dispatch({ type: 'updateTrack', id: trackId, patch: { imageId, coverUrl: null } });
+  const setTrackImage = (trackId, imageId) => dispatch({ type: 'updateTrack', id: trackId, patch: { imageId, coverUrl: null } });
+
+  // ---- Titres : corbeille, mise à jour, lots ----
+
+  const removeTrack = (id) => {
+    dispatch({ type: 'removeTrack', id });
+    if (videoId === id) setVideoId(null);
+    if (pb.current?.id === id) setExpanded(false);
+    setSheet(null);
+    notify('Titre mis à la corbeille (24 h pour l’annuler)');
   };
 
-  // ---- Titres ----
+  const restoreTrack = (id) => {
+    dispatch({ type: 'restoreTrack', id });
+    notify('Titre restauré');
+  };
 
-  const removeTrack = async (id) => {
+  const purgeTrack = async (id) => {
     const m = mediaUrls.current.get(id);
     if (m) URL.revokeObjectURL(m);
     mediaUrls.current.delete(id);
     await deleteFile(id).catch(() => {});
-    if (videoId === id) setVideoId(null);
-    dispatch({ type: 'removeTrack', id });
-    setSheet(null);
-    notify('Titre retiré');
+    dispatch({ type: 'purgeTrash', ids: [id] });
+    notify('Titre effacé définitivement');
   };
 
   const saveTrack = (id, patch) => {
@@ -515,8 +570,34 @@ export default function App() {
     notify('Modifications enregistrées');
   };
 
+  const toggleFav = (id) => dispatch({ type: 'toggleFav', id });
+
   const reorderCustom = (fromIdx, toIdx, displayedIds) => {
     dispatch({ type: 'setCustomOrder', ids: moveItem(displayedIds, fromIdx, toIdx) });
+  };
+
+  // Actions sur une sélection (multi-sélection).
+  const batch = {
+    fav: (ids) => dispatch({ type: 'updateTracks', ids, patch: { fav: true, favAt: Date.now() } }),
+    unfav: (ids) => dispatch({ type: 'updateTracks', ids, patch: { fav: false, favAt: 0 } }),
+    hide: (ids, hidden) => dispatch({ type: 'updateTracks', ids, patch: { hidden } }),
+    queue: (ids) => ids.forEach((id) => pb.addNext(id)),
+    toPlaylist: (ids, playlistId) => {
+      const p = playlists.find((x) => x.id === playlistId);
+      if (!p) return;
+      dispatch({ type: 'setPlaylistTracks', id: playlistId, ids: [...new Set([...p.trackIds, ...ids])] });
+      notify(`${ids.length} titre(s) ajouté(s) à « ${p.name} »`);
+    },
+    toFolder: (ids, folderId) => {
+      const f = folders.find((x) => x.id === folderId);
+      if (!f) return;
+      dispatch({ type: 'setFolderTracks', folderId, ids: [...new Set([...f.trackIds, ...ids])] });
+      notify(`${ids.length} titre(s) ajouté(s) à « ${f.name} »`);
+    },
+    remove: (ids) => {
+      ids.forEach((id) => dispatch({ type: 'removeTrack', id }));
+      notify(`${ids.length} titre(s) mis à la corbeille`);
+    },
   };
 
   // ---- Dossiers ----
@@ -537,9 +618,7 @@ export default function App() {
   };
 
   const reorderFolderSiblings = (parentId, fromIdx, toIdx) => {
-    const siblings = folders
-      .filter((f) => (f.parentId ?? null) === (parentId ?? null))
-      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const siblings = folders.filter((f) => (f.parentId ?? null) === (parentId ?? null)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     dispatch({ type: 'reorderFolders', ids: moveItem(siblings.map((f) => f.id), fromIdx, toIdx) });
   };
 
@@ -549,11 +628,24 @@ export default function App() {
     dispatch({ type: 'setFolderTracks', folderId, ids: moveItem(f.trackIds, fromIdx, toIdx) });
   };
 
-  // ---- Playlists ----
+  // ---- Playlists (manuelles ou intelligentes) ----
 
   const savePlaylist = (p) => {
     const id = p.id ?? uid('p');
-    dispatch({ type: 'upsertPlaylist', playlist: { id, name: p.name, color: p.color, icon: p.icon, imageId: p.imageId ?? null, ...(p.id ? {} : { trackIds: [] }) } });
+    dispatch({
+      type: 'upsertPlaylist',
+      playlist: {
+        id,
+        name: p.name,
+        color: p.color,
+        icon: p.icon,
+        description: p.description ?? '',
+        kind: p.kind ?? 'manual',
+        rules: p.rules ?? null,
+        imageId: p.imageId ?? null,
+        ...(p.id ? {} : { trackIds: p.trackIds ?? [] }),
+      },
+    });
     notify(p.id ? 'Playlist mise à jour' : 'Playlist créée');
     return id;
   };
@@ -578,6 +670,14 @@ export default function App() {
     dispatch({ type: 'setPlaylistTracks', id: playlistId, ids: moveItem(p.trackIds, fromIdx, toIdx) });
   };
 
+  // Titres d'une playlist : liste manuelle, ou calcul des règles pour une playlist intelligente.
+  const playlistTracks = (p) => {
+    if (p.kind === 'smart') {
+      return tracks.filter((t) => matchesRules(t, p.rules ?? {}, heardIds) && (settings.showHidden || !t.hidden));
+    }
+    return p.trackIds.map((id) => byId.get(id)).filter(Boolean);
+  };
+
   // ---- Humeurs ----
 
   const saveMood = (m) => {
@@ -591,11 +691,55 @@ export default function App() {
     notify('Humeur supprimée');
   };
 
+  // ---- Sauvegarde et restauration (métadonnées) ----
+
+  const exportBackup = () => {
+    const payload = {
+      app: 'melomania',
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      tracks: tracks.map(({ lyrics, ...t }) => ({ ...t, lyrics })),
+      folders,
+      playlists,
+      moods,
+      history: history.slice(0, HISTORY_MAX),
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `melomania-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    notify('Sauvegarde téléchargée');
+  };
+
+  const importBackup = async (file) => {
+    try {
+      const data = JSON.parse(await file.text());
+      if (data.app !== 'melomania') throw new Error('format');
+      dispatch({
+        type: 'mergeBackup',
+        tracks: (data.tracks ?? []).map((t) => ({ ...TRACK_DEFAULTS, ...t, missingMedia: t.type !== 'youtube' })),
+        folders: data.folders ?? [],
+        playlists: data.playlists ?? [],
+        moods: data.moods ?? [],
+        history: data.history ?? [],
+      });
+      notify('Métadonnées restaurées. Réimporte les fichiers audio pour les écouter.');
+    } catch {
+      notify('Ce fichier de sauvegarde n’est pas valide.');
+    }
+  };
+
+  const randomTracks = (n = 8) => {
+    const pool = tracks.filter((t) => t.type !== 'video' && (settings.showHidden || !t.hidden));
+    const unheard = pool.filter((t) => !heardIds.has(t.id));
+    return shuffled(unheard.length >= n ? unheard : pool).slice(0, n);
+  };
+
   const close = () => setSheet(null);
   const folderById = (id) => folders.find((f) => f.id === id) ?? null;
   const playlistById = (id) => playlists.find((p) => p.id === id) ?? null;
-
-  const toggleFav = (id) => dispatch({ type: 'toggleFav', id });
 
   const ctx = {
     tracks,
@@ -604,13 +748,18 @@ export default function App() {
     moods,
     images,
     imageFolders,
-    history: playHistory,
+    history,
     customOrder,
+    trash,
     byId,
+    heardIds,
+    showHidden: settings.showHidden,
+    settings,
     currentId: pb.current?.id ?? null,
     playing: pb.playing,
     upNext: pb.upNext,
     activate,
+    playShuffled: pb.playShuffled,
     addNext: pb.addNext,
     go,
     route,
@@ -624,11 +773,20 @@ export default function App() {
     moveFolderTrack,
     togglePlaylistTrack,
     movePlaylistTrack,
+    playlistTracks,
     reorderCustom,
     clearHistory: () => dispatch({ type: 'clearHistory' }),
     removeImage: (id) => removeImages([id]),
     removeImageFolder,
-    upsertImageFolder: (folder) => dispatch({ type: 'upsertImageFolder', folder: { id: folder.id ?? uid('g'), name: folder.name, parentId: folder.parentId ?? null } }),
+    upsertImageFolder: (folder) =>
+      dispatch({ type: 'upsertImageFolder', folder: { id: folder.id ?? uid('g'), name: folder.name, parentId: folder.parentId ?? null } }),
+    removeTrack,
+    restoreTrack,
+    purgeTrack,
+    batch,
+    randomTracks,
+    statsPeriod,
+    setStatsPeriod,
   };
 
   const renderPage = () => {
@@ -655,6 +813,20 @@ export default function App() {
         return <SearchPage ctx={ctx} initialQuery={route.q ?? ''} />;
       case 'moods':
         return <MoodsPage ctx={ctx} />;
+      case 'albums':
+        return <AlbumsPage ctx={ctx} />;
+      case 'artists':
+        return <ArtistsPage ctx={ctx} />;
+      case 'album':
+        return <CollectionDetail ctx={ctx} kind="album" name={route.id} />;
+      case 'artist':
+        return <CollectionDetail ctx={ctx} kind="artist" name={route.id} />;
+      case 'stats':
+        return <StatsPage ctx={ctx} />;
+      case 'duplicates':
+        return <DuplicatesPage ctx={ctx} />;
+      case 'trash':
+        return <TrashPage ctx={ctx} />;
       case 'more':
         return <MorePage ctx={ctx} />;
       default:
@@ -709,12 +881,13 @@ export default function App() {
         return (
           <PlaylistSheet
             playlist={sheet.id ? playlistById(sheet.id) : null}
-            images={images}
-            imgUrl={ctx.imgUrl}
+            tracks={tracks}
+            moods={moods}
             onClose={close}
             onOpenImagePicker={(pid) => setSheet({ type: 'imagePicker', target: { playlistId: pid } })}
             onSave={(p) => {
-              const id = savePlaylist({ ...p, id: sheet.id });
+              const trackIds = p.randomCount ? randomTracks(p.randomCount).map((t) => t.id) : undefined;
+              const id = savePlaylist({ ...p, id: sheet.id, trackIds });
               if (!sheet.id) go({ name: 'playlist', id });
               close();
             }}
@@ -754,8 +927,9 @@ export default function App() {
             onOpenImagePicker={() => setSheet({ type: 'imagePicker', target: { trackId: track.id } })}
             onOpenLyrics={() => setSheet({ type: 'lyrics', id: track.id })}
             onRemoveImage={() => setTrackImage(track.id, null)}
+            onToggleHidden={() => dispatch({ type: 'updateTrack', id: track.id, patch: { hidden: !track.hidden } })}
             onDelete={() => {
-              if (window.confirm('Retirer ce titre de Melomania ?')) removeTrack(track.id);
+              if (window.confirm('Mettre ce titre à la corbeille ? Tu peux l’annuler pendant 24 h.')) removeTrack(track.id);
             }}
           />
         );
@@ -830,6 +1004,48 @@ export default function App() {
           />
         );
       }
+      case 'settings':
+        return (
+          <SettingsSheet
+            settings={settings}
+            setSettings={setSettings}
+            onClose={close}
+            onExport={exportBackup}
+            onImport={importBackup}
+            onOpenTrash={() => (close(), go({ name: 'trash' }))}
+            onOpenStats={() => (close(), go({ name: 'stats' }))}
+            onOpenDuplicates={() => (close(), go({ name: 'duplicates' }))}
+          />
+        );
+      case 'eq':
+        return <EqualizerSheet settings={settings} setSettings={setSettings} engine={pb.engine} onClose={close} />;
+      case 'queue':
+        return <QueueSheet pb={pb} byId={byId} coverOf={coverOf} onClose={close} />;
+      case 'batchFolder':
+        return (
+          <BatchPlaylistSheet
+            title={`Ajouter ${sheet.ids.length} titre(s) à un dossier`}
+            playlists={folders}
+            count={sheet.ids.length}
+            onClose={close}
+            onPick={(fid) => {
+              batch.toFolder(sheet.ids, fid);
+              close();
+            }}
+          />
+        );
+      case 'batchPlaylist':
+        return (
+          <BatchPlaylistSheet
+            playlists={playlists.filter((p) => p.kind !== 'smart')}
+            count={sheet.ids.length}
+            onClose={close}
+            onPick={(pid) => {
+              batch.toPlaylist(sheet.ids, pid);
+              close();
+            }}
+          />
+        );
       default:
         return null;
     }
@@ -837,11 +1053,10 @@ export default function App() {
 
   const videoTrack = videoId ? byId.get(videoId) ?? null : null;
   const showPlayer = !!pb.current;
-  const currentRoute = route.name;
 
   return (
     <div
-      className={`app route-${currentRoute}${showPlayer ? ' has-player' : ''}${videoTrack ? ' has-video' : ''}${dragging ? ' is-dragging' : ''}`}
+      className={`app route-${route.name}${showPlayer ? ' has-player' : ''}${videoTrack ? ' has-video' : ''}${dragging ? ' is-dragging' : ''}`}
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
@@ -871,9 +1086,14 @@ export default function App() {
             <Mascot size={34} mood={pb.playing ? 'playing' : 'idle'} />
             <strong>Melomania</strong>
           </button>
-          <button type="button" className="topbar-search" onClick={() => go({ name: 'search' })} aria-label="Rechercher">
-            <Glyph name="search" size={20} />
-          </button>
+          <div className="topbar-actions">
+            <button type="button" className="topbar-search" onClick={() => go({ name: 'search' })} aria-label="Rechercher">
+              <Glyph name="search" size={20} />
+            </button>
+            <button type="button" className="topbar-search" onClick={() => setSheet({ type: 'settings' })} aria-label="Réglages">
+              <Glyph name="palette" size={20} />
+            </button>
+          </div>
         </header>
 
         <main className="stage" key={`${route.name}-${route.id ?? ''}-${route.mood ?? ''}`}>
@@ -881,7 +1101,6 @@ export default function App() {
         </main>
       </div>
 
-      <audio ref={pb.audioRef} preload="auto" {...pb.audioEvents} />
       <div ref={pb.ytHostRef} className="yt-host" aria-hidden="true" />
 
       {pb.current && (
@@ -892,9 +1111,13 @@ export default function App() {
           moods={moods}
           expanded={expanded}
           setExpanded={setExpanded}
+          vizStyle={settings.visualizer}
+          rings={settings.rings}
           onEdit={() => setSheet({ type: 'track', id: pb.current.id })}
           onLyrics={() => setSheet({ type: 'lyrics', id: pb.current.id })}
           onFav={() => toggleFav(pb.current.id)}
+          onOpenEq={() => setSheet({ type: 'eq' })}
+          onOpenQueue={() => setSheet({ type: 'queue' })}
         />
       )}
 
@@ -928,3 +1151,4 @@ export default function App() {
     </div>
   );
 }
+

@@ -1,0 +1,13 @@
+/* Polices au choix (les polices système n'ont pas besoin de chargement). */
+:root[data-font='rounded'] {
+  --font-display: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
+  --font-body: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', system-ui, sans-serif;
+}
+:root[data-font='serif'] {
+  --font-display: Georgia, 'Times New Roman', serif;
+  --font-body: Georgia, 'Times New Roman', serif;
+}
+:root[data-font='mono'] {
+  --font-display: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-body: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}

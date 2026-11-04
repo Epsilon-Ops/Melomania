@@ -11,7 +11,7 @@ export default function SearchPage({ ctx, initialQuery = '' }) {
   const tokens = useMemo(() => parseQuery(q), [q]);
   const results = useMemo(() => {
     if (!tokens.length) return [];
-    return ctx.tracks.filter((t) => matchTrack(t, tokens));
+    return ctx.tracks.filter((t) => (ctx.showHidden || !t.hidden) && matchTrack(t, tokens));
   }, [ctx.tracks, tokens]);
 
   // Artistes et tags proposés pour affiner la recherche.

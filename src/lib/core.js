@@ -100,7 +100,9 @@ export function moveItem(arr, from, to) {
 // ---- Tri des titres ----
 
 export const SORTS = [
-  { id: 'recent', label: 'Récents' },
+  { id: 'recent', label: 'Ajoutés' },
+  { id: 'modified', label: 'Modifiés' },
+  { id: 'unheard', label: 'Jamais écoutés' },
   { id: 'title', label: 'Titre' },
   { id: 'artist', label: 'Artiste' },
   { id: 'album', label: 'Album' },
@@ -120,6 +122,8 @@ export function sortTracks(list, key, customOrder = []) {
       return arr.sort((a, b) => byText((t) => t.album)(a, b) || byText((t) => t.title)(a, b));
     case 'duration':
       return arr.sort((a, b) => (a.duration || 0) - (b.duration || 0));
+    case 'modified':
+      return arr.sort((a, b) => (b.updatedAt ?? b.addedAt ?? 0) - (a.updatedAt ?? a.addedAt ?? 0));
     case 'custom': {
       const rank = new Map(customOrder.map((id, i) => [id, i]));
       return arr.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || (a.addedAt ?? 0) - (b.addedAt ?? 0));
@@ -171,3 +175,81 @@ export function matchTrack(t, tokens) {
     }
   });
 }
+
+// ---- Ajouts v4 ----
+
+// Titre normalisé pour détecter les doublons (sans accents, casse, ponctuation).
+export const normalizeKey = (s = '') =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+// Regroupe les titres qui ont le même nom et les mêmes artistes (ou la même durée).
+export function findDuplicates(tracks) {
+  const groups = new Map();
+  tracks.forEach((t) => {
+    if (t.type === 'video') return;
+    const key = `${normalizeKey(t.title)}|${normalizeKey(t.artists)}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  });
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+// Règles d'une playlist intelligente.
+export function matchesRules(t, rules = {}, heardIds = new Set()) {
+  if (t.type === 'video') return false;
+  if (rules.fav && !t.fav) return false;
+  if (rules.hidden === false && t.hidden) return false;
+  if (rules.unheard && heardIds.has(t.id)) return false;
+  if (rules.genre && !(t.genre || '').toLowerCase().includes(rules.genre.toLowerCase())) return false;
+  if (rules.tags?.length && !rules.tags.every((tag) => (t.tags ?? []).includes(tag))) return false;
+  if (rules.moods?.length && !rules.moods.some((m) => t.moods.includes(m))) return false;
+  if (rules.minDuration && (t.duration || 0) < rules.minDuration * 60) return false;
+  return true;
+}
+
+// Périodes pour les statistiques : retourne le timestamp de début.
+export function periodStart(period, now = Date.now()) {
+  const d = new Date(now);
+  switch (period) {
+    case 'today':
+      d.setHours(0, 0, 0, 0);
+      return d.getTime();
+    case 'week': {
+      const day = (d.getDay() + 6) % 7;
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - day);
+      return d.getTime();
+    }
+    case 'month':
+      d.setHours(0, 0, 0, 0);
+      d.setDate(1);
+      return d.getTime();
+    case 'year':
+      d.setHours(0, 0, 0, 0);
+      d.setMonth(0, 1);
+      return d.getTime();
+    default:
+      return 0;
+  }
+}
+
+export const dayKey = (at) => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export const formatDuration = (sec) => {
+  if (!sec || sec < 0) return '0 min';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`;
+};
+
+export const splitArtists = (s = '') =>
+  s.split(/,|&| feat\.? | x /i).map((x) => x.trim()).filter(Boolean);

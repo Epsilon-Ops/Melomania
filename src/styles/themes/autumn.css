@@ -1,0 +1,28 @@
+/* Thème « Automne » : cuivre, ocre et bordeaux sur fond brun nuit. */
+:root[data-theme='autumn'] {
+  --void: #140b07;
+  --night: #1c100b;
+  --panel: #251712;
+  --panel-2: #33201a;
+  --paper: #fff3e6;
+  --muted: #c9a48c;
+  --line: rgba(255, 200, 150, 0.1);
+  --magenta: #ff8a3d;
+  --magenta-d: #b8541a;
+  --cyan: #ffc23d;
+  --cyan-d: #b88610;
+  --sun: #e8572a;
+  --sun-d: #9c2f12;
+  --lime: #b5d94a;
+  --lime-d: #6b8a16;
+  --violet: #c2552f;
+  --violet-d: #7c2a14;
+  --mascot: #ffb347;
+  --irid: conic-gradient(from 200deg, #ff8a3d, #ffc23d, #e8572a, #b5d94a, #c2552f, #ff8a3d);
+}
+:root[data-theme='autumn'] .app {
+  background:
+    radial-gradient(1000px 520px at 100% -8%, rgba(255, 138, 61, 0.16), transparent 60%),
+    radial-gradient(900px 540px at -12% 108%, rgba(232, 87, 42, 0.12), transparent 60%),
+    var(--void);
+}

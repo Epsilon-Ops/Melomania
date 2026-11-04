@@ -124,6 +124,11 @@ export default function Folders({ ctx, folderId }) {
                 <Glyph name="play" size={16} /> Tout lire
               </button>
             )}
+            {playableIds.length > 1 && (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => ctx.playShuffled(playableIds)}>
+                <Glyph name="shuffle" size={16} /> Aléatoire
+              </button>
+            )}
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => ctx.openSheet({ type: 'pick', kind: 'folder', id: folder.id })}>
               <Glyph name="plus" size={16} /> Titres
             </button>

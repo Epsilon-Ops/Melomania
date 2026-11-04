@@ -8,6 +8,14 @@
 @import './global/reset.css';
 @import './global/globals.css';
 @import './global/typography.css';
+@import './themes/dark.css';
+@import './themes/light.css';
+@import './themes/autumn.css';
+@import './themes/ocean.css';
+@import './themes/sakura.css';
+@import './themes/synthwave.css';
+@import './themes/winter.css';
+@import './themes/hell.css';
 @import './global/layout.css';
 
 /* Animations */
@@ -30,6 +38,8 @@
 @import './components/swipe.css';
 @import './components/tracks.css';
 @import './components/video.css';
+@import './components/rings.css';
+@import './components/v4.css';
 
 /* Pages */
 @import './pages/pages.css';

@@ -21,11 +21,87 @@ export function Glyph({ name, size = 22, className = '' }) {
   );
 }
 
-// Mélo : la note vivante. Elle s'étire, s'écrase et danse quand la musique joue.
-export function Mascot({ mood = 'idle', size = 120 }) {
-  const playingMood = mood === 'playing';
+// Expression de Mélo selon la musique : joyeux, excité, concentré, détendu, endormi.
+export const EXPRESSIONS = {
+  idle: 'idle',
+  playing: 'playing',
+  excited: 'excited',
+  focus: 'focus',
+  chill: 'chill',
+  sleepy: 'sleepy',
+};
+
+// Mélo : la note vivante. Elle s'étire, s'écrase et change d'expression selon l'ambiance.
+export function Mascot({ mood = 'idle', size = 120, expression }) {
+  const expr = expression ?? (mood === 'playing' ? 'playing' : 'idle');
+  const isPlaying = mood === 'playing' || expr === 'playing' || expr === 'excited';
+  const eyes = (() => {
+    switch (expr) {
+      case 'sleepy':
+        return (
+          <g className="mascot-eyes" fill="none" stroke="#0B0716" strokeWidth="3.5" strokeLinecap="round">
+            <path d="M37 58q8 6 16 0" />
+            <path d="M67 58q8 6 16 0" />
+          </g>
+        );
+      case 'focus':
+        return (
+          <g className="mascot-eyes">
+            <rect x="37" y="54" width="16" height="5" rx="2.5" fill="#0B0716" />
+            <rect x="67" y="54" width="16" height="5" rx="2.5" fill="#0B0716" />
+          </g>
+        );
+      case 'chill':
+        return (
+          <g className="mascot-eyes">
+            <circle cx="45" cy="56" r="8" fill="#fff" />
+            <circle cx="75" cy="56" r="8" fill="#fff" />
+            <path d="M36 50q9-5 18 0v-1q-9-5-18 0zM66 50q9-5 18 0v-1q-9-5-18 0z" fill="#FFE14D" />
+            <circle className="pupil" cx="47" cy="59" r="4" fill="#0B0716" />
+            <circle className="pupil" cx="77" cy="59" r="4" fill="#0B0716" />
+          </g>
+        );
+      case 'excited':
+        return (
+          <g className="mascot-eyes">
+            <circle cx="45" cy="56" r="10" fill="#fff" />
+            <circle cx="75" cy="56" r="10" fill="#fff" />
+            <circle className="pupil" cx="46" cy="57" r="5" fill="#0B0716" />
+            <circle className="pupil" cx="76" cy="57" r="5" fill="#0B0716" />
+            <path d="M99 30l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#FFE14D" />
+          </g>
+        );
+      default:
+        return (
+          <g className="mascot-eyes">
+            <circle cx="45" cy="56" r="8" fill="#fff" />
+            <circle cx="75" cy="56" r="8" fill="#fff" />
+            <circle className="pupil" cx="47" cy="58" r="4" fill="#0B0716" />
+            <circle className="pupil" cx="77" cy="58" r="4" fill="#0B0716" />
+          </g>
+        );
+    }
+  })();
+  const mouth = (() => {
+    switch (expr) {
+      case 'sleepy':
+        return <ellipse cx="60" cy="78" rx="4" ry="5" fill="#0B0716" />;
+      case 'focus':
+        return <path d="M53 78h14" stroke="#0B0716" strokeWidth="4" strokeLinecap="round" />;
+      case 'chill':
+        return <path d="M50 76q10 8 20 0" fill="none" stroke="#0B0716" strokeWidth="4" strokeLinecap="round" />;
+      case 'excited':
+        return <path d="M46 72q14 24 28 0z" fill="#0B0716" stroke="#0B0716" strokeWidth="3" strokeLinejoin="round" />;
+      default:
+        return isPlaying ? (
+          <path d="M49 74 Q60 94 71 74 Z" fill="#0B0716" stroke="#0B0716" strokeWidth="3" strokeLinejoin="round" />
+        ) : (
+          <path d="M51 77 Q60 85 69 77" fill="none" stroke="#0B0716" strokeWidth="4" strokeLinecap="round" />
+        );
+    }
+  })();
   return (
-    <svg className={`mascot is-${mood}`} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+    <svg className={`mascot is-${expr}`} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" focusable="false">
       <defs>
         <radialGradient id="mel-g" cx="35%" cy="28%" r="75%">
           <stop offset="0" stopColor="#fff6c2" />
@@ -35,25 +111,12 @@ export function Mascot({ mood = 'idle', size = 120 }) {
       </defs>
       <ellipse className="mascot-shadow" cx="60" cy="108" rx="28" ry="4.5" />
       <g className="mascot-body">
-        <path
-          className="mascot-fill"
-          fill="url(#mel-g)"
-          d="M60 12c25 0 40 17 40 42 0 16-5 27-13 37-8 10-16 19-27 19s-19-9-27-19c-8-10-13-21-13-37 0-25 15-42 40-42z"
-        />
+        <path className="mascot-fill" fill="url(#mel-g)" d="M60 12c25 0 40 17 40 42 0 16-5 27-13 37-8 10-16 19-27 19s-19-9-27-19c-8-10-13-21-13-37 0-25 15-42 40-42z" />
         <ellipse cx="42" cy="32" rx="9" ry="5" fill="#fff" opacity=".55" transform="rotate(-25 42 32)" />
-        <g className="mascot-eyes">
-          <circle cx="45" cy="56" r="8" fill="#fff" />
-          <circle cx="75" cy="56" r="8" fill="#fff" />
-          <circle className="pupil" cx="47" cy="58" r="4" fill="#0B0716" />
-          <circle className="pupil" cx="77" cy="58" r="4" fill="#0B0716" />
-        </g>
+        {eyes}
         <circle cx="33" cy="72" r="6" fill="#FF4FD8" opacity=".6" />
         <circle cx="87" cy="72" r="6" fill="#FF4FD8" opacity=".6" />
-        {playingMood ? (
-          <path d="M49 74 Q60 94 71 74 Z" fill="#0B0716" stroke="#0B0716" strokeWidth="3" strokeLinejoin="round" />
-        ) : (
-          <path d="M51 77 Q60 85 69 77" fill="none" stroke="#0B0716" strokeWidth="4" strokeLinecap="round" />
-        )}
+        {mouth}
       </g>
       <g className="waves" fill="none" stroke="#00E5FF" strokeWidth="4" strokeLinecap="round">
         <path d="M106 44 q6 10 0 20" />
