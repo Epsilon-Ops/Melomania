@@ -1,0 +1,89 @@
+/* ==========================================================================
+   Melomania — Mobile
+   ========================================================================== */
+
+@media (max-width: 599px) {
+
+  /* Pages */
+  .page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  /* En-tête d'accueil */
+  .hero {
+    gap: 12px;
+    padding-top: 22px;
+  }
+
+  .hero-mascot {
+    flex: 0 0 auto;
+  }
+
+  .hero p {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Actions rapides */
+  .quick {
+    gap: 8px;
+  }
+
+  .quick .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* Sections */
+  .section {
+    margin-top: 24px;
+  }
+
+  .section-head {
+    gap: 8px;
+  }
+
+  .section-head h2 {
+    font-size: 19px;
+  }
+
+  /* Rails horizontaux */
+  .rail {
+    gap: 12px;
+  }
+
+  .rail-card {
+    width: 132px;
+  }
+
+  .rail-card .cover {
+    width: 132px;
+    height: 132px;
+  }
+
+  /* Grilles */
+  .mood-grid,
+  .folder-grid,
+  .playlist-grid,
+  .video-grid,
+  .mood-grid--wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .img-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* En-têtes de pages */
+  .page-head {
+    gap: 10px;
+    padding-top: 20px;
+  }
+
+  .page-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+}

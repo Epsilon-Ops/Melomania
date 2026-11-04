@@ -1,0 +1,83 @@
+/* ==========================================================================
+   Melomania — Mode paysage
+   ========================================================================== */
+
+@media (orientation: landscape) and (max-height: 500px) {
+
+  /* Application */
+  .app {
+    padding-bottom: calc(var(--nav-h) + var(--safe-b) + 12px);
+  }
+
+  .app.has-player {
+    padding-bottom: 90px;
+  }
+
+  /* En-têtes */
+  .hero {
+    padding-top: 14px;
+    gap: 12px;
+  }
+
+  .hero h1 {
+    font-size: clamp(26px, 5vw, 38px);
+  }
+
+  .section {
+    margin-top: 18px;
+  }
+
+  /* Mini-lecteur */
+  .player-row {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .ctl {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ctl--play {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Lecteur agrandi */
+  .player.is-expanded {
+    padding-top: calc(4px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(8px + var(--safe-b));
+  }
+
+  .player.is-expanded .player-row {
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  .player.is-expanded .player-open {
+    gap: 8px;
+  }
+
+  .player.is-expanded .player-title {
+    font-size: 21px;
+  }
+
+  .player-full {
+    gap: 8px;
+  }
+
+  .player-full-top {
+    min-height: 28px;
+  }
+
+  .ctl--big {
+    width: 46px;
+    height: 46px;
+  }
+
+  .ctl--xl {
+    width: 60px;
+    height: 60px;
+  }
+
+}

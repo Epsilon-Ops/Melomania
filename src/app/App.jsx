@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { usePlayback } from './hooks/usePlayback.js';
+
+import { usePlayback } from '../hooks/usePlayback.js';
+
 import {
   DEFAULT_MOODS,
   SKIP,
@@ -10,19 +12,31 @@ import {
   parseYouTubeId,
   uid,
   uniqSorted,
-} from './lib/core.js';
-import { deleteFile, getFile, putFile } from './lib/db.js';
-import { fetchYouTubeMeta, thumbFor } from './lib/youtube.js';
-import { Glyph, Mascot } from './components/ui.jsx';
-import Nav from './components/Nav.jsx';
-import Home, { MoodsPage, MorePage } from './components/Home.jsx';
-import Library, { FavoritesPage, HistoryPage, VideosPage } from './components/Library.jsx';
-import Folders from './components/Folders.jsx';
-import Playlists from './components/Playlists.jsx';
-import ImagesPage from './components/Images.jsx';
-import SearchPage from './components/Search.jsx';
-import Player from './components/Player.jsx';
-import VideoScreen from './components/VideoScreen.jsx';
+} from '../lib/core.js';
+
+import { deleteFile, getFile, putFile } from '../lib/db.js';
+
+import { fetchYouTubeMeta, thumbFor } from '../lib/youtube.js';
+
+import { Glyph, Mascot } from '../components/ui.jsx';
+
+import Nav from '../components/Nav.jsx';
+
+import Home, { MoodsPage, MorePage } from '../components/Home.jsx';
+
+import Library, {
+  FavoritesPage,
+  HistoryPage,
+  VideosPage,
+} from '../components/Library.jsx';
+
+import Folders from '../components/Folders.jsx';
+import Playlists from '../components/Playlists.jsx';
+import ImagesPage from '../components/Images.jsx';
+import SearchPage from '../components/Search.jsx';
+import Player from '../components/Player.jsx';
+import VideoScreen from '../components/VideoScreen.jsx';
+
 import {
   AddSheet,
   CropSheet,
@@ -34,7 +48,7 @@ import {
   PlaylistSheet,
   TrackSheet,
   YouTubeSheet,
-} from './components/Sheets.jsx';
+} from '../components/Sheets.jsx';
 
 const KEY = 'melomania:v3';
 const OLD_KEY = 'melomania:v2';

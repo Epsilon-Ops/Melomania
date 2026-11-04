@@ -1,0 +1,105 @@
+- [-] 
+- [+] 
+______
+- [+] Listening to music
+- [+] 5 most recently added music in home page
+- [+] 6 most recently listened music in home page
+- [+] Add a video from youtube
+- [+] Music listened even off app or phone closed
+- [+] Pictures to songs
+- [+] Icons to folders
+- [+] Colors to folders
+- [+] Subfolders
+- [+] Music listened from folders/subfolders only
+- [+] Sorting of subfolders
+- [+] Sorting of songs
+- [+] Tags for songs
+- [+] Lyrics for songs
+- [+] Search bar for songs
+- [+] Mascot for app
+- [+] Videos playing in-mute with current music
+- [+] Videos and their current volume without current music
+- [+] Music history
+- [+] Delete music history
+- [+] Playlists
+- [+] Favorites
+- [+] Edit song metadata (title, artist, album)
+
+- [-] Reactive CSS (most important)
+- [-] being able to import .mp3 songs or .mp4 videos or anything else to the app
+- [-] when importing a video from youtube, it keeps the song as a .mp3 so it plays offline without ads
+- [-] Crossfade between songs
+- [-] Sleep timer
+- [-] Speed control
+- [-] Musical presets
+- [-] Bass booster
+- [-] A-B repeat (repeat between two selected timestamps)
+- [-] Adjustable fade-in & fade-out
+- [-] Shuffle a folder
+- [-] Random music discovery
+- [-] Repeat a song a specific number of times
+- [-] Queue management (reorder upcoming songs)
+- [-] Add songs to queue without change to playlist
+- [-] Custom themes (light, dark, autumn, ocean)
+- [-] Custom fonts
+- [-] Custom music-player rings around picture of songs
+- [-] New mascot animations
+- [-] Mascot expressions depending on the music
+- [-] Animations when changing songs
+- [-] Custom colors for playlists
+- [-] Hide or rearrange home page sections
+- [-] Albums with thier own dedicated pages
+- [-] Artists with their own dedicated pages
+- [-] Multiple tags per song
+- [-] Recent favorites
+- [-] Mark songs as hidden without deleting them
+- [-] Songs not listened yet
+- [-] Duplicates detector
+- [-] Stat : total listening time (today)
+- [-] Stat : total listening time (this week)
+- [-] Stat : total listening time (this month)
+- [-] Stat : total listening time (this year)
+- [-] Stat : total listening time (all)
+- [-] Stat : number of times each song was played
+- [-] Stat : most listened to songs
+- [-] Stat : most listened to albums
+- [-] Stat : most listened to artists
+- [-] Stat : listening streaks
+- [-] Stat : personal yearly music recap
+- [-] Stat : average song listening percentage
+- [-] Stat : how many times a song was skipped
+- [-] Stat : last played song
+- [-] Stat : listening goals between months
+- [-] Stat : map of listening activity
+- [-] smart playlists with rules
+- [-] collaborative songs
+- [-] playlist folders
+- [-] sub-playlists
+- [-] playlist data (descriptions, covers)
+- [-] playlist sort
+- [-] export songs
+- [-] import songs
+- [-] import playlists
+- [-] playlist stats
+- [-] playlist from folder
+- [-] playlist from selected songs
+- [-] random playlist generator
+- [-] fullscreen video
+- [-] speed control for video
+- [-] picture in picture video mode
+- [-] video visualizers (waveforms, particles, spectrum)
+- [-] audio-reactive animations
+- [-] custom video timestamps
+- [-] video transitions
+- [-] video moments saved
+- [-] visual effects with music sync
+- [-] backup and music library restoration
+- [-] import music from device storage
+- [-] recently added songs page
+- [-] recentyl modified songs page
+- [-] undo accidental deleted songs (1 day maximum)
+- [-] multi-select songs for batch actions
+- [-] multi-select folders for batch actions
+- [-] lock screen player customization
+- [-] automatically resume if no song played and headphones start
+- [-] app usage

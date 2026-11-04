@@ -1,0 +1,135 @@
+/* ---------- Barre du haut (mobile) ---------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+  background: rgba(7, 5, 15, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+.brand strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  background: linear-gradient(90deg, var(--paper), var(--cyan));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.topbar-search {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--paper);
+  transition: transform 0.15s, background 0.2s;
+}
+
+.topbar-search:active {
+  transform: scale(0.88);
+}
+
+/* ---------- Navigation basse (mobile) ---------- */
+
+.bottomnav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  height: calc(var(--nav-h) + var(--safe-b));
+  padding: 8px 8px var(--safe-b);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr) 54px;
+  align-items: center;
+  gap: 2px;
+  background: rgba(7, 5, 15, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--line);
+}
+
+.bn-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 11px;
+  transition: color 0.2s;
+}
+
+.bn-item .glyph {
+  transition: transform 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.bn-item.is-on {
+  color: var(--paper);
+}
+
+.bn-item.is-on .glyph {
+  transform: translateY(-3px) scale(1.12);
+  color: var(--cyan);
+  filter: drop-shadow(0 0 8px rgba(0, 229, 255, 0.7));
+}
+
+.bn-item.is-on::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  width: 16px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+}
+
+.bn-add {
+  justify-self: center;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #fff, var(--lime) 40%, var(--lime-d));
+  color: var(--void);
+  box-shadow: 0 0 22px rgba(124, 255, 107, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s;
+}
+
+.bn-add:active {
+  transform: scale(0.84, 0.92);
+}
+
+.sidenav {
+  display: none;
+}

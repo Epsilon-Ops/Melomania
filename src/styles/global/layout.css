@@ -1,0 +1,18 @@
+.app {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  padding-bottom: calc(var(--nav-h) + var(--safe-b) + 18px);
+  background:
+    radial-gradient(1000px 520px at 100% -8%, rgba(255, 79, 216, 0.14), transparent 60%),
+    radial-gradient(900px 540px at -12% 108%, rgba(0, 229, 255, 0.12), transparent 60%),
+    var(--void);
+}
+
+.app.has-player {
+  padding-bottom: calc(var(--nav-h) + var(--safe-b) + 110px);
+}
+
+.stage {
+  animation: page-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}

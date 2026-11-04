@@ -1,0 +1,80 @@
+/* ---------- Pochettes ---------- */
+
+.cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--panel-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  isolation: isolate;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover--sm {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+}
+
+.cover--md {
+  width: 100%;
+  height: 100%;
+}
+
+.cover--lg {
+  width: 100px;
+  height: 100px;
+  border-radius: 28px;
+}
+
+.cover--xl {
+  width: min(72vw, 320px);
+  height: min(72vw, 320px);
+  border-radius: 44px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 60px rgba(255, 79, 216, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.cover-blank {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 120% at 20% 10%, var(--c, var(--magenta)), var(--panel-2) 75%);
+  color: var(--void);
+  text-shadow: none;
+}
+
+.cover-blank .glyph {
+  color: rgba(7, 5, 15, 0.85);
+}
+
+/* Reflet diagonal qui glisse sur la pochette (effet diamant) */
+
+.cover-sheen {
+  position: absolute;
+  inset: -40%;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.35) 50%, transparent 58%);
+  transform: translate3d(-60%, 0, 0);
+  opacity: 0;
+}
+
+.cover--xl .cover-sheen,
+.track:hover .cover-sheen {
+  opacity: 1;
+  animation: sheen 3.8s ease-in-out infinite;
+}
+
+/* Pochette qui respire quand la musique joue */
+
+.cover.is-spinning {
+  animation: glow 2.4s ease-in-out infinite;
+}
