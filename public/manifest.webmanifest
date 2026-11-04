@@ -1,0 +1,17 @@
+{
+  "name": "Melomania",
+  "short_name": "Melomania",
+  "description": "Ton studio de musique de poche",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07050f",
+  "theme_color": "#07050f",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
