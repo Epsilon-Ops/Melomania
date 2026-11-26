@@ -1,35 +1,29 @@
-// Stockage des fichiers (audio, vidéo, pochettes) dans IndexedDB.
-// Les fichiers survivent au rechargement et restent lisibles hors ligne.
-// Clés : "<id du titre>" pour le média, "c:<id du titre>" pour la pochette.
+// Stockage local des pistes (fichiers audio + métadonnées) dans IndexedDB.
+const DB_NAME = 'music-player';
+const STORE = 'tracks';
 
-const DB_NAME = 'melomania';
-const STORE = 'files';
+let dbPromise = null;
 
 function open() {
-  return new Promise((resolve, reject) => {
+  dbPromise ||= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+  return dbPromise;
 }
 
-async function run(mode, fn) {
+async function run(mode, action) {
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
-    const request = fn(tx.objectStore(STORE));
-    tx.oncomplete = () => {
-      db.close();
-      resolve(request?.result);
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
+    const req = action(tx.objectStore(STORE));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
   });
 }
 
-export const putFile = (key, blob) => run('readwrite', (s) => s.put(blob, key));
-export const getFile = (key) => run('readonly', (s) => s.get(key));
-export const deleteFile = (key) => run('readwrite', (s) => s.delete(key));
+export const getAllTracks = () => run('readonly', (s) => s.getAll()).then((r) => r ?? []);
+export const saveTrack = (track) => run('readwrite', (s) => s.put(track));
+export const deleteTrack = (id) => run('readwrite', (s) => s.delete(id));
