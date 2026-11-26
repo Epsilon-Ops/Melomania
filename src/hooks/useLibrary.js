@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAllTracks, saveTrack, deleteTrack } from '../lib/db';
-import { readTrack } from '../lib/metadata';
+import { readTrack, probeMedia } from '../lib/metadata';
+import { DEFAULT_FOLDER_STYLE } from '../config/folders';
 import { load, save } from '../lib/storage';
 
 const KEYS = { artists: 'mp.artists', folders: 'mp.folders', playlists: 'mp.playlists' };
@@ -10,9 +11,10 @@ const uniq = (arr) => [...new Set(arr)];
 export function useLibrary() {
   const [tracks, setTracks] = useState([]);
   const [artists, setArtists] = useState(() => load(KEYS.artists, []));
-  const [folders, setFolders] = useState(() => load(KEYS.folders, []));
+  const [folders, setFolders] = useState(() => load(KEYS.folders, []).map((f) => ({ parentId: null, ...f })));
   const [playlists, setPlaylists] = useState(() => load(KEYS.playlists, []));
   const [importing, setImporting] = useState(0);
+  const [report, setReport] = useState(null); // { ok, skipped } après un import
 
   // Références à jour, pour les opérations asynchrones
   const tracksRef = useRef([]);
@@ -70,17 +72,58 @@ export function useLibrary() {
     });
   }, []);
 
-  const importFiles = useCallback(async (fileList) => {
-    const files = [...fileList].filter((f) => f.type.startsWith('audio/') || AUDIO_EXT.test(f.name));
-    setImporting((n) => n + files.length);
-    for (const file of files) {
-      const { artistNames, ...track } = await readTrack(file);
-      track.artistIds = resolveArtistIds(artistNames);
-      await saveTrack(track);
-      setTrackList([...tracksRef.current, track]);
+  // Ajoute un fichier (audio ou vidéo, tout format lisible par le navigateur)
+  const importOne = async (file, folderId) => {
+    const probe = await probeMedia(file);
+    if (!probe) return false; // format non lisible : ignoré
+    const { artistNames, ...track } = await readTrack(file, probe);
+    track.artistIds = resolveArtistIds(artistNames);
+    track.folderId = folderId;
+    await saveTrack(track);
+    setTrackList([...tracksRef.current, track]);
+    return true;
+  };
+
+  // Crée (ou retrouve) une chaîne de dossiers ["Rock", "Live"] et renvoie l'id du dernier
+  const ensureFolderPath = (names) => {
+    let parent = null;
+    for (const name of names) {
+      let f = get('folders').find((x) => x.name === name && (x.parentId ?? null) === parent);
+      if (!f) {
+        f = { id: crypto.randomUUID(), name, color: DEFAULT_FOLDER_STYLE.color, icon: DEFAULT_FOLDER_STYLE.icon, parentId: parent };
+        commit('folders', [...get('folders'), f]);
+      }
+      parent = f.id;
+    }
+    return parent;
+  };
+
+  const runImport = async (items) => {
+    setReport(null);
+    setImporting((n) => n + items.length);
+    let ok = 0;
+    let skipped = 0;
+    for (const { file, folderId } of items) {
+      try {
+        (await importOne(file, folderId)) ? ok++ : skipped++;
+      } catch {
+        skipped++;
+      }
       setImporting((n) => n - 1);
     }
-  }, []);
+    setReport({ ok, skipped });
+  };
+
+  const importFiles = async (fileList) => runImport([...fileList].map((file) => ({ file, folderId: null })));
+
+  // Importe un dossier entier et recrée son arborescence (sous-dossiers inclus)
+  const importFolder = async (fileList) =>
+    runImport(
+      [...fileList].map((file) => {
+        const parts = (file.webkitRelativePath || file.name).split('/');
+        return { file, folderId: ensureFolderPath(parts.slice(0, -1)) };
+      })
+    );
 
   // Modification de pistes : set remplace, addArtistIds / addTags ajoutent
   const applyEdit = useCallback(async (ids, { set = {}, addArtistIds = [], addTags = [] } = {}) => {
@@ -129,16 +172,23 @@ export function useLibrary() {
   // Dossiers
   const createFolder = (data) => {
     const id = crypto.randomUUID();
-    commit('folders', [...get('folders'), { id, ...data }]);
+    commit('folders', [...get('folders'), { id, parentId: null, ...data }]);
     return id;
   };
   const updateFolder = (id, patch) =>
     commit('folders', get('folders').map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  // Supprimer un dossier ne supprime pas son contenu : sous-dossiers et titres remontent au parent
   const deleteFolder = async (id) => {
-    commit('folders', get('folders').filter((f) => f.id !== id));
+    const parent = get('folders').find((f) => f.id === id)?.parentId ?? null;
+    commit(
+      'folders',
+      get('folders')
+        .filter((f) => f.id !== id)
+        .map((f) => (f.parentId === id ? { ...f, parentId: parent } : f))
+    );
     await applyEdit(
       tracksRef.current.filter((t) => t.folderId === id).map((t) => t.id),
-      { set: { folderId: null } }
+      { set: { folderId: parent } }
     );
   };
 
@@ -182,6 +232,9 @@ export function useLibrary() {
     playlists,
     importing,
     importFiles,
+    importFolder,
+    report,
+    setReport,
     applyEdit,
     setFavorite,
     moveToFolder,

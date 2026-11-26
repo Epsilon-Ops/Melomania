@@ -22,6 +22,9 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
   const [duration, setDuration] = useState(0);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState('off'); // 'off' | 'all' | 'one'
+  // Volume de l'application (persisté). Le volume système ne peut pas être piloté depuis le web.
+  const [volume, setVolumeState] = useState(() => Number(localStorage.getItem('mp.volume') ?? 1));
+  const masterRef = useRef(volume);
 
   const current = queue[index] ?? null;
   const active = () => els[act.current];
@@ -30,7 +33,7 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
     if (urls.current[slot]) URL.revokeObjectURL(urls.current[slot]);
     urls.current[slot] = URL.createObjectURL(track.file);
     els[slot].src = urls.current[slot];
-    els[slot].volume = 1;
+    els[slot].volume = masterRef.current;
   };
 
   const clearSlot = (slot) => {
@@ -49,7 +52,7 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
     cancelAnimationFrame(raf.current);
     fade.current = null;
     clearSlot(f.from);
-    els[f.to].volume = 1;
+    els[f.to].volume = masterRef.current;
   };
 
   const pickNext = (fromEnd) => {
@@ -87,8 +90,8 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
       const f = fade.current;
       if (!f) return;
       const t = Math.min(1, (now - f.start) / f.dur);
-      els[f.from].volume = 1 - t;
-      els[f.to].volume = t;
+      els[f.from].volume = (1 - t) * masterRef.current;
+      els[f.to].volume = t * masterRef.current;
       if (t >= 1) endFade();
       else raf.current = requestAnimationFrame(tick);
     };
@@ -157,6 +160,13 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
       cancelAnimationFrame(raf.current);
     };
   }, []);
+
+  // Applique le volume au morceau en cours (sans casser un fondu en cours)
+  useEffect(() => {
+    masterRef.current = volume;
+    if (!fade.current) active().volume = volume;
+    localStorage.setItem('mp.volume', String(volume));
+  }, [volume]);
 
   // Chargement de la piste courante (sauf si le fondu l'a déjà lancée)
   useEffect(() => {
@@ -250,5 +260,7 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
     seek,
     playNext,
     addToQueue,
+    volume,
+    setVolume: setVolumeState,
   };
 }

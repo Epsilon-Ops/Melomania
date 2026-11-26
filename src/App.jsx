@@ -16,6 +16,11 @@ import OptionsPanel from './components/OptionsPanel';
 import { MiniPlayer, FullPlayer } from './components/Player';
 import { formatTotal } from './lib/format';
 import { getFolderColor } from './config/folders';
+import { flattenFolders, pathOf } from './lib/folderTree';
+import CarMode from './components/CarMode';
+import { takeSharedFiles } from './lib/share';
+import { ACCEPT } from './lib/metadata';
+import { burst } from './lib/burst';
 
 const SORTERS = {
   title: (a, b) => a.title.localeCompare(b.title, 'fr'),
@@ -34,6 +39,8 @@ export default function App() {
   const { settings, update } = useSettings();
   const pb = usePlayback({ crossfade: settings.crossfade, fadeSec: settings.fadeSec });
   const fileRef = useRef(null);
+  const folderRef = useRef(null);
+  const [carOpen, setCarOpen] = useState(false);
 
   // Vue : 'library' | 'favorites' | 'artists' | 'options' | 'folder:<id>' | 'artist:<id>' | 'pl:<id>' | 'tag:<nom>'
   const [view, setView] = useState('library');
@@ -47,6 +54,18 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
 
   const close = () => setModal(null);
+
+  // Fichiers reçus via « Partager » (Android, PWA installée) : import automatique
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('shared')) return;
+    history.replaceState(null, '', window.location.pathname);
+    takeSharedFiles().then((files) => files.length && lib.importFiles(files));
+  }, []);
+
+  // Petite explosion de fête quand un import réussit
+  useEffect(() => {
+    if (lib.report?.ok) burst();
+  }, [lib.report]);
 
   // Pistes enrichies avec le nom des artistes (affichage, lecteur, recherche)
   const artistsById = useMemo(() => new Map(lib.artists.map((a) => [a.id, a])), [lib.artists]);
@@ -158,7 +177,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [pb.toggle]);
 
-  const showFolderStrip = kind === 'library' && !query;
 
   return (
     <div
@@ -191,6 +209,7 @@ export default function App() {
         onNewFolder={() => setModal({ type: 'folder', mode: 'new' })}
         onNewPlaylist={() => setModal({ type: 'playlist', mode: 'new' })}
         onImport={() => fileRef.current?.click()}
+        onImportFolder={() => folderRef.current?.click()}
       />
       {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
 
@@ -224,6 +243,16 @@ export default function App() {
           </div>
 
           <h1 className="gradient-title">{titleText}</h1>
+          {folder && (
+            <div className="crumbs">
+              {pathOf(lib.folders, folder.id).map((f, i, arr) => (
+                <span key={f.id} className="crumb-wrap">
+                  <button className="crumb" onClick={() => go(`folder:${f.id}`)}>{f.name}</button>
+                  {i < arr.length - 1 && <span className="crumb-sep">›</span>}
+                </span>
+              ))}
+            </div>
+          )}
           {isList && (
             <p className="muted small">
               {visible.length} titre{visible.length > 1 ? 's' : ''} · {formatTotal(totalSec)}
@@ -255,7 +284,7 @@ export default function App() {
           )}
         </header>
 
-        {kind === 'options' && <OptionsPanel settings={settings} update={update} />}
+        {kind === 'options' && <OptionsPanel settings={settings} update={update} onOpenCar={() => setCarOpen(true)} />}
 
         {kind === 'artists' && (
           <ArtistsView
@@ -269,16 +298,34 @@ export default function App() {
 
         {isList && (
           <>
-            {showFolderStrip && (
+            {kind === 'library' && !query && (
               <FolderStrip
-                folders={lib.folders}
+                title="Dossiers"
+                folders={lib.folders.filter((f) => !f.parentId)}
                 countOf={(fid) => tracks.filter((t) => t.folderId === fid).length}
                 onOpen={(fid) => go(`folder:${fid}`)}
                 onNew={() => setModal({ type: 'folder', mode: 'new' })}
+                emptyText="Créez un dossier pour ranger vos titres 📁"
+              />
+            )}
+            {kind === 'folder' && folder && !query && (
+              <FolderStrip
+                title="Sous-dossiers"
+                folders={lib.folders.filter((f) => f.parentId === param)}
+                countOf={(fid) => tracks.filter((t) => t.folderId === fid).length}
+                onOpen={(fid) => go(`folder:${fid}`)}
+                onNew={() => setModal({ type: 'folder', mode: 'new', parentId: param })}
+                emptyText="Aucun sous-dossier"
               />
             )}
 
-            {lib.importing > 0 && <div className="banner">Import de {lib.importing} titre(s)…</div>}
+            {lib.importing > 0 && <div className="banner">Import de {lib.importing} fichier(s)…</div>}
+            {!lib.importing && lib.report && (
+              <div className="banner ok" onClick={() => lib.setReport(null)}>
+                ✅ {lib.report.ok} importé(s)
+                {lib.report.skipped ? ` · ⚠️ ${lib.report.skipped} ignoré(s) (format non lisible ici)` : ''}
+              </div>
+            )}
 
             {visible.length > 0 ? (
               <TrackList
@@ -322,21 +369,25 @@ export default function App() {
         </div>
       )}
 
-      <MiniPlayer pb={pb} onOpen={() => setFullOpen(true)} />
+      <MiniPlayer pb={pb} onOpen={() => (settings.carMode ? setCarOpen(true) : setFullOpen(true))} />
       {fullOpen && <FullPlayer pb={pb} onClose={() => setFullOpen(false)} />}
+      {carOpen && <CarMode pb={pb} onClose={() => setCarOpen(false)} />}
 
       {modal?.type === 'menu' && (
         <TrackMenu
           track={modal.track}
           playlists={lib.playlists}
-          folders={lib.folders}
+          folders={flattenFolders(lib.folders)}
           currentPlaylist={playlist}
           onClose={close}
           actions={{
             play: () => pb.playAt(visible, Math.max(0, visible.findIndex((x) => x.id === modal.track.id))),
             playNext: () => pb.playNext(modal.track),
             addToQueue: () => pb.addToQueue(modal.track),
-            toggleFav: () => lib.setFavorite([modal.track.id], !modal.track.favorite),
+            toggleFav: () => {
+              lib.setFavorite([modal.track.id], !modal.track.favorite);
+              burst();
+            },
             edit: () => setModal({ type: 'edit', ids: [modal.track.id] }),
             addTo: (pid) => lib.addToPlaylist(pid, [modal.track.id]),
             toFolder: (fid) => lib.moveToFolder([modal.track.id], fid),
@@ -389,6 +440,8 @@ export default function App() {
       {modal?.type === 'folder' && (
         <FolderForm
           folder={modal.folder}
+          folders={lib.folders}
+          parentId={modal.parentId ?? null}
           onClose={close}
           onSubmit={(data) => {
             if (modal.mode === 'new') go(`folder:${lib.createFolder(data)}`);
@@ -452,7 +505,7 @@ export default function App() {
           title="Déplacer dans un dossier"
           items={[
             { id: null, label: 'Aucun dossier' },
-            ...lib.folders.map((f) => ({ id: f.id, label: f.name, icon: f.icon, color: getFolderColor(f.color) })),
+            ...flattenFolders(lib.folders).map((f) => ({ id: f.id, label: f.name, icon: f.icon, color: getFolderColor(f.color), depth: f.depth })),
           ]}
           onClose={close}
           onPick={(fid) => {
@@ -466,9 +519,21 @@ export default function App() {
       {dragging && <div className="drop-overlay">Déposez vos fichiers audio 🎶</div>}
 
       <input
+        ref={folderRef}
+        type="file"
+        webkitdirectory=""
+        directory=""
+        multiple
+        hidden
+        onChange={(e) => {
+          lib.importFolder(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
         ref={fileRef}
         type="file"
-        accept="audio/*"
+        accept={ACCEPT}
         multiple
         hidden
         onChange={(e) => {

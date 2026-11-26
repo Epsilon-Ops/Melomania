@@ -12,12 +12,16 @@ export default function TrackList({ tracks, currentId, playing, selecting, selec
           <li
             key={t.id}
             className={`row track ${isCur ? 'current' : ''} ${isSel ? 'selected' : ''}`}
+            style={{ '--i': Math.min(i, 14) }}
             onClick={() => onRowClick(t, i)}
           >
             {selecting && <span className={`check ${isSel ? 'on' : ''}`}>{isSel ? '✓' : ''}</span>}
-            <Artwork blob={t.cover} seed={t.title} size={46} radius={12} />
+            <Artwork blob={t.cover} seed={t.title} size={48} radius={14} />
             <div className="row-text">
-              <div className="row-title">{t.title}</div>
+              <div className="row-title">
+                {t.title}
+                {t.kind === 'video' && <span className="vid-badge" title="Vidéo">🎬</span>}
+              </div>
               <div className="row-sub muted">
                 {t.artist || t.fileName}
                 {t.album ? ` · ${t.album}` : ''}
@@ -33,11 +37,7 @@ export default function TrackList({ tracks, currentId, playing, selecting, selec
               )}
             </div>
             {t.favorite && <span className="star">★</span>}
-            {isCur ? (
-              <Equalizer playing={playing} />
-            ) : (
-              <span className="dur muted small">{formatTime(t.duration)}</span>
-            )}
+            {isCur ? <Equalizer playing={playing} /> : <span className="dur muted small">{formatTime(t.duration)}</span>}
             {!selecting && (
               <button
                 className="more"

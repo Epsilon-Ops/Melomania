@@ -4,6 +4,7 @@ import Artwork from './Artwork';
 import Icon from './Icon';
 import { getFolderColor } from '../config/folders';
 
+// folders : liste à plat avec depth (flattenFolders)
 export default function TrackMenu({ track, playlists, folders, currentPlaylist, onClose, actions }) {
   const [sub, setSub] = useState(null); // 'folder' | 'playlist' | null
 
@@ -22,7 +23,7 @@ export default function TrackMenu({ track, playlists, folders, currentPlaylist, 
   return (
     <Sheet title={track.title} onClose={onClose}>
       <div className="menu-head">
-        <Artwork blob={track.cover} seed={track.title} size={60} radius={14} />
+        <Artwork blob={track.cover} seed={track.title} size={60} radius={16} />
         <div className="row-text">
           <div className="row-title">{track.title}</div>
           <div className="muted small">{track.artist || track.fileName}</div>
@@ -43,8 +44,13 @@ export default function TrackMenu({ track, playlists, folders, currentPlaylist, 
           Déplacer dans un dossier {sub === 'folder' ? '▴' : '▾'}
         </button>
         {sub === 'folder' &&
-          [{ id: null, name: 'Aucun dossier', color: null }, ...folders].map((f) => (
-            <button key={f.id ?? 'none'} className="row menu-item sub" onClick={run(() => actions.toFolder(f.id))}>
+          [{ id: null, name: 'Aucun dossier', depth: 0 }, ...folders].map((f) => (
+            <button
+              key={f.id ?? 'none'}
+              className="row menu-item"
+              style={{ paddingLeft: 14 + (f.depth ?? 0) * 22 }}
+              onClick={run(() => actions.toFolder(f.id))}
+            >
               {f.color ? (
                 <span className="pick-icon" style={{ background: `color-mix(in srgb, ${getFolderColor(f.color)} 22%, transparent)` }}>
                   <Icon name={f.icon} size={18} color={getFolderColor(f.color)} />

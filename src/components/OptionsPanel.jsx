@@ -1,11 +1,11 @@
 import { THEMES } from '../config/themes';
 
-export default function OptionsPanel({ settings, update }) {
+export default function OptionsPanel({ settings, update, onOpenCar }) {
   return (
     <div className="options">
       <section className="card">
         <h3>🎨 Thème</h3>
-        <p className="muted small">Choisissez la couleur principale de l’application.</p>
+        <p className="muted small">La couleur principale de toute l’application.</p>
         <div className="theme-grid">
           {THEMES.map((t) => (
             <button
@@ -24,10 +24,29 @@ export default function OptionsPanel({ settings, update }) {
       <section className="card">
         <div className="switch-row">
           <div>
-            <h3>✨ Fondu enchaîné</h3>
+            <h3>🚗 Mode voiture</h3>
             <p className="muted small">
-              La chanson suivante entre en fondu pendant que la précédente s’éteint.
+              Écran géant, gros boutons, écran qui reste allumé. Le lecteur s’ouvre alors en mode voiture.
             </p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={settings.carMode}
+            aria-label="Mode voiture"
+            className={`toggle ${settings.carMode ? 'on' : ''}`}
+            onClick={() => update({ carMode: !settings.carMode })}
+          />
+        </div>
+        <button className="btn-3d wide mt" onClick={onOpenCar}>
+          Ouvrir maintenant
+        </button>
+      </section>
+
+      <section className="card">
+        <div className="switch-row">
+          <div>
+            <h3>✨ Fondu enchaîné</h3>
+            <p className="muted small">La chanson suivante entre en fondu pendant que la précédente s’éteint.</p>
           </div>
           <button
             role="switch"
@@ -37,7 +56,6 @@ export default function OptionsPanel({ settings, update }) {
             onClick={() => update({ crossfade: !settings.crossfade })}
           />
         </div>
-
         {settings.crossfade && (
           <div className="fade-set">
             <div className="switch-row">
@@ -52,12 +70,33 @@ export default function OptionsPanel({ settings, update }) {
               value={settings.fadeSec}
               onChange={(e) => update({ fadeSec: Number(e.target.value) })}
             />
-            <div className="times">
-              <span>1 s</span>
-              <span>10 s</span>
-            </div>
           </div>
         )}
+      </section>
+
+      <section className="card">
+        <h3>⚡ Effets visuels</h3>
+        <p className="muted small">Réduisez les effets si l’animation saccade sur un vieil appareil.</p>
+        <div className="seg">
+          <button className={settings.fx === 'full' ? 'on' : ''} onClick={() => update({ fx: 'full' })}>
+            Complets
+          </button>
+          <button className={settings.fx === 'light' ? 'on' : ''} onClick={() => update({ fx: 'light' })}>
+            Légers
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h3>📤 Partager vers Melomania</h3>
+        <p className="muted small">
+          Sur Android : installez Melomania (menu du navigateur › « Installer l’application »). Elle apparaît alors
+          dans le menu Partager, à côté de WhatsApp ou de vos autres applis.
+        </p>
+        <p className="muted small">
+          Sur iPhone, Safari ne propose pas le partage vers une page web : cette intégration demande une version native
+          de l’application (voir la note dans la réponse).
+        </p>
       </section>
     </div>
   );
