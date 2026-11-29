@@ -19,6 +19,7 @@ import PlaylistForm from './components/PlaylistForm';
 import FolderForm from './components/FolderForm';
 import ArtistForm from './components/ArtistForm';
 import ListPicker from './components/ListPicker';
+import StorageSheet from './components/StorageSheet';
 import { flattenFolders } from './lib/folderTree';
 import { formatTotal } from './lib/format';
 import { getFolderColor } from './config/folders';
@@ -64,6 +65,7 @@ export default function App() {
   const [modal, setModal] = useState(null);
   const [fullOpen, setFullOpen] = useState(false);
   const [carOpen, setCarOpen] = useState(false);
+  const [storageOpen, setStorageOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const [kind, ...rest] = route.split(':');
@@ -250,6 +252,16 @@ export default function App() {
         </button>
       </div>
 
+      {selecting && (
+        <div className="sel-all">
+          <button className="btn small" onClick={() => setSelected(new Set(visible.map((t) => t.id)))}>
+            Tout sélectionner
+          </button>
+          <button className="btn small alt" onClick={() => setSelected(new Set())}>
+            Tout désélectionner
+          </button>
+        </div>
+      )}
       {lib.importing > 0 && <div className="banner">Import de {lib.importing} fichier(s)…</div>}
       {!lib.importing && lib.report && (
         <button className="banner ok" onClick={() => lib.setReport(null)}>
@@ -423,6 +435,9 @@ export default function App() {
             artists={lib.artists}
             allTags={allTags}
             resolveArtists={lib.resolveArtistIds}
+            covers={lib.covers}
+            onAddCover={lib.addCover}
+            onRemoveCover={lib.removeCover}
             onClose={close}
             onSave={({ set, addArtistIds, addTags }) => {
               lib.applyEdit(modal.ids, { set, addArtistIds, addTags });
@@ -608,10 +623,23 @@ export default function App() {
           repeat={pb.repeat}
           volume={pb.volume}
           actions={pb}
+          onStorage={() => setStorageOpen(true)}
           onClose={() => setFullOpen(false)}
         />
       )}
       {carOpen && <CarMode track={pb.current} playing={pb.playing} actions={pb} onClose={() => setCarOpen(false)} />}
+      {storageOpen && (
+        <StorageSheet
+          folders={lib.folders}
+          countOf={countOfFolder}
+          onOpenFolder={(id) => {
+            setStorageOpen(false);
+            setFullOpen(false);
+            go(`folder:${id}`);
+          }}
+          onClose={() => setStorageOpen(false)}
+        />
+      )}
 
       {renderModal()}
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAllTracks, saveTrack, deleteTrack } from '../lib/db';
+import { getAllTracks, saveTrack, deleteTrack, getAllCovers, saveCover, deleteCover } from '../lib/db';
 import { readTrack, probeMedia } from '../lib/metadata';
 import { DEFAULT_FOLDER_STYLE } from '../config/folders';
 import { load, save } from '../lib/storage';
@@ -14,6 +14,7 @@ export function useLibrary() {
   const [folders, setFolders] = useState(() => load(KEYS.folders, []).map((f) => ({ parentId: null, ...f })));
   const [playlists, setPlaylists] = useState(() => load(KEYS.playlists, []));
   const [importing, setImporting] = useState(0);
+  const [covers, setCovers] = useState([]); // banque de pochettes : { id, blob, addedAt }
   const [report, setReport] = useState(null); // { ok, skipped } après un import
 
   // Références à jour, pour les opérations asynchrones
@@ -169,6 +170,21 @@ export function useLibrary() {
     await Promise.all(tracksRef.current.filter((t, i) => t !== prev[i]).map(saveTrack));
   };
 
+  // Banque de pochettes : une copie est conservée à chaque pochette posée
+  useEffect(() => {
+    getAllCovers().then((list) => setCovers(list.sort((a, b) => b.addedAt - a.addedAt)));
+  }, []);
+  const addCover = async (blob) => {
+    const c = { id: crypto.randomUUID(), blob, addedAt: Date.now() };
+    await saveCover(c);
+    setCovers((l) => [c, ...l]);
+    return c.id;
+  };
+  const removeCover = async (id) => {
+    await deleteCover(id);
+    setCovers((l) => l.filter((c) => c.id !== id));
+  };
+
   // Tri et ordre libre des dossiers, ordre libre des playlists
   const setFolderSort = (id, sortMode) =>
     commit('folders', get('folders').map((f) => (f.id === id ? { ...f, sortMode } : f)));
@@ -244,6 +260,9 @@ export function useLibrary() {
     setFolderSort,
     setFolderOrder,
     setPlaylistOrder,
+    covers,
+    addCover,
+    removeCover,
     report,
     setReport,
     applyEdit,

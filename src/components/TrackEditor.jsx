@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Sheet from './Sheet';
 import Artwork from './Artwork';
 import ChipInput from './ChipInput';
+import CoverCropper from './CoverCropper';
 
 const FIELDS = [
   ['title', 'Titre'],
@@ -11,8 +12,18 @@ const FIELDS = [
   ['trackNo', 'N° piste'],
 ];
 
-// Édition d'un titre, ou de plusieurs à la fois (les artistes et tags sont alors ajoutés)
-export default function TrackEditor({ tracks, artists, allTags, resolveArtists, onSave, onClose }) {
+// Édition d'un ou plusieurs titres. Pochettes : banque, nouvelle image, recadrage.
+export default function TrackEditor({
+  tracks,
+  artists,
+  allTags,
+  covers,
+  resolveArtists,
+  onAddCover,
+  onRemoveCover,
+  onSave,
+  onClose,
+}) {
   const multi = tracks.length > 1;
   const first = tracks[0];
 
@@ -25,7 +36,8 @@ export default function TrackEditor({ tracks, artists, allTags, resolveArtists, 
     )
   );
   const [dirty, setDirty] = useState({});
-  const [cover, setCover] = useState(undefined); // undefined inchangée, null supprimée, Blob nouvelle
+  const [cover, setCover] = useState(undefined); // undefined inchangée, null retirée, Blob nouvelle
+  const [crop, setCrop] = useState(null); // { source: Blob } quand le recadrage est ouvert
   const [names, setNames] = useState(() => (multi ? [] : first.artistNames ?? []));
   const [tags, setTags] = useState(() => (multi ? [] : first.tags ?? []));
 
@@ -37,6 +49,19 @@ export default function TrackEditor({ tracks, artists, allTags, resolveArtists, 
     setDirty((d) => ({ ...d, [k]: true }));
   };
 
+  const pickFile = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) setCrop({ source: f });
+  };
+
+  // Recadrage validé : pochette appliquée et copie ajoutée à la banque
+  const cropDone = (blob) => {
+    setCover(blob);
+    onAddCover(blob);
+    setCrop(null);
+  };
+
   const save = () => {
     const set = {};
     for (const [k] of FIELDS) {
@@ -45,7 +70,6 @@ export default function TrackEditor({ tracks, artists, allTags, resolveArtists, 
     }
     if (cover !== undefined) set.cover = cover;
     const ids = resolveArtists(names);
-
     if (multi) onSave({ set, addArtistIds: ids, addTags: tags });
     else onSave({ set: { ...set, artistIds: ids, tags }, addArtistIds: [], addTags: [] });
   };
@@ -54,26 +78,49 @@ export default function TrackEditor({ tracks, artists, allTags, resolveArtists, 
     <Sheet
       title={multi ? `${tracks.length} titres` : 'Métadonnées'}
       onClose={onClose}
-      right={<button className="link bold" onClick={save}>Enregistrer</button>}
+      right={
+        <button className="link bold" onClick={save}>
+          Enregistrer
+        </button>
+      }
     >
       <div className="meta-head">
-        <Artwork blob={preview} seed={first.title} size={96} radius={22} />
+        <Artwork blob={preview} seed={first.title} size={104} radius={24} />
         <div className="cover-actions">
-          <label className="link">
-            Changer la pochette
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => e.target.files[0] && setCover(e.target.files[0])}
-            />
+          <label className="btn small alt">
+            📷 Nouvelle image
+            <input type="file" accept="image/*" hidden onChange={pickFile} />
           </label>
           {preview && (
+            <button className="btn small alt" onClick={() => setCrop({ source: preview })}>
+              ✂ Recadrer
+            </button>
+          )}
+          {preview && (
             <button className="link danger" onClick={() => setCover(null)}>
-              Supprimer la pochette
+              Retirer la pochette
             </button>
           )}
         </div>
+      </div>
+
+      <h4 className="section-label">Banque de pochettes</h4>
+      <div className="bank">
+        {covers.map((c) => (
+          <div key={c.id} className="bank-item">
+            <button
+              className={`bank-pick ${preview === c.blob ? 'on' : ''}`}
+              aria-label="Utiliser cette pochette"
+              onClick={() => setCover(c.blob)}
+            >
+              <Artwork blob={c.blob} size={80} radius={20} />
+            </button>
+            <button className="bank-del" aria-label="Retirer de la banque" onClick={() => onRemoveCover(c.id)}>
+              ×
+            </button>
+          </div>
+        ))}
+        {!covers.length && <p className="muted small">La banque se remplit à chaque pochette que vous posez.</p>}
       </div>
 
       <div className="group">
@@ -97,6 +144,8 @@ export default function TrackEditor({ tracks, artists, allTags, resolveArtists, 
       <ChipInput values={tags} onChange={setTags} suggestions={allTags} placeholder="Ajouter un tag" prefix="#" />
 
       {multi && <p className="muted small pad">Les champs laissés vides ne sont pas modifiés.</p>}
+
+      {crop && <CoverCropper source={crop.source} onCancel={() => setCrop(null)} onDone={cropDone} />}
     </Sheet>
   );
 }

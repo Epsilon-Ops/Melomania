@@ -3,7 +3,7 @@ import Artwork from './Artwork';
 import { usePlaybackProgress } from '../lib/playbackStore';
 import { formatTime } from '../lib/format';
 
-export default function FullPlayer({ track, playing, queue, index, shuffle, repeat, volume, actions, onClose }) {
+export default function FullPlayer({ track, playing, queue, index, shuffle, repeat, volume, actions, onClose, onStorage }) {
   const { time, duration } = usePlaybackProgress();
   if (!track) return null;
 
@@ -23,6 +23,10 @@ export default function FullPlayer({ track, playing, queue, index, shuffle, repe
           {track.album ? ` — ${track.album}` : ''}
         </p>
       </div>
+
+      <button className="btn alt small np-storage" onClick={onStorage}>
+        📁 Rangement
+      </button>
 
       <div className="np-scrub">
         <input
