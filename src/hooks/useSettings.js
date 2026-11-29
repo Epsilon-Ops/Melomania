@@ -4,11 +4,11 @@ import { THEMES } from '../config/themes';
 
 const KEY = 'mp.settings';
 const DEFAULTS = {
-  themeId: 'green',
+  themeId: 'diamond',
   crossfade: false,
   fadeSec: 3,
-  carMode: false, // mode voiture : gros boutons, écran allumé, s'ouvre depuis le lecteur
-  fx: 'full', // 'full' : effets complets | 'light' : effets réduits (plus fluide sur vieux appareils)
+  carMode: false,
+  fx: 'full', // 'full' | 'light' : désactive les animations décoratives
 };
 
 export function useSettings() {
@@ -19,7 +19,6 @@ export function useSettings() {
     document.documentElement.dataset.fx = settings.fx;
   }, [settings]);
 
-  // Thème appliqué via les variables CSS (aucun rechargement)
   useEffect(() => {
     const theme = THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
     const style = document.documentElement.style;

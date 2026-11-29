@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
 import Artwork from './Artwork';
+import { usePlaybackProgress } from '../lib/playbackStore';
 import { formatTime } from '../lib/format';
 
-// Mode voiture : très gros boutons, écran qui reste allumé, pas de détails superflus
-export default function CarMode({ pb, onClose }) {
-  const { current, playing, time, duration } = pb;
+// Mode voiture : très gros boutons, écran qui reste allumé
+export default function CarMode({ track, playing, actions, onClose }) {
+  const { time, duration } = usePlaybackProgress();
 
-  // Garde l'écran allumé (Wake Lock API, si le navigateur la supporte)
   useEffect(() => {
     let lock = null;
     let cancelled = false;
@@ -14,13 +14,11 @@ export default function CarMode({ pb, onClose }) {
       try {
         if (navigator.wakeLock && !cancelled) lock = await navigator.wakeLock.request('screen');
       } catch {
-        /* non supporté ou refusé : rien à faire */
+        /* non supporté ou refusé */
       }
     };
     request();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') request();
-    };
+    const onVisible = () => document.visibilityState === 'visible' && request();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
@@ -35,17 +33,15 @@ export default function CarMode({ pb, onClose }) {
         ✕ Quitter
       </button>
 
-      {current ? (
+      {track ? (
         <>
-          <div className="car-cover">
-            <Artwork blob={current.cover} seed={current.title} size={300} radius={48} />
+          <div className={`car-cover ${playing ? 'is-playing' : ''}`}>
+            <Artwork blob={track.cover} seed={track.title} size="min(64vw, 340px)" radius="50%" />
           </div>
-
           <div className="car-info">
-            <h1 className="car-title">{current.title}</h1>
-            <p className="car-artist">{current.artist}</p>
+            <h1>{track.title}</h1>
+            <p>{track.artist}</p>
           </div>
-
           <div className="car-scrub">
             <input
               type="range"
@@ -53,32 +49,30 @@ export default function CarMode({ pb, onClose }) {
               max={duration || 0}
               step="0.1"
               value={time}
-              onChange={(e) => pb.seek(Number(e.target.value))}
+              onChange={(e) => actions.seek(Number(e.target.value))}
               aria-label="Position"
             />
-            <div className="car-times">
+            <div className="times">
               <span>{formatTime(time)}</span>
               <span>{formatTime(duration)}</span>
             </div>
           </div>
-
           <div className="car-controls">
-            <button className="car-btn" aria-label="Précédent" onClick={pb.prev}>
+            <button className="car-btn" aria-label="Précédent" onClick={() => actions.prev()}>
               ⏮
             </button>
-            <button className="car-btn main" aria-label={playing ? 'Pause' : 'Lecture'} onClick={pb.toggle}>
+            <button className="car-btn main" aria-label={playing ? 'Pause' : 'Lecture'} onClick={() => actions.toggle()}>
               {playing ? '❚❚' : '▶'}
             </button>
-            <button className="car-btn" aria-label="Suivant" onClick={pb.next}>
+            <button className="car-btn" aria-label="Suivant" onClick={() => actions.next()}>
               ⏭
             </button>
           </div>
         </>
       ) : (
         <div className="car-empty">
-          <div className="empty-emoji">🚗</div>
           <p>Aucune musique en cours</p>
-          <button className="car-btn wide" onClick={onClose}>
+          <button className="btn big-txt" onClick={onClose}>
             Choisir une musique
           </button>
         </div>

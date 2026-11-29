@@ -1,58 +1,111 @@
-import Artwork from './Artwork';
-import Equalizer from './Equalizer';
-import { formatTime } from '../lib/format';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import TrackRow from './TrackRow';
 
-export default function TrackList({ tracks, currentId, playing, selecting, selected, onRowClick, onMore }) {
+const PAGE = 40;
+
+// Liste de titres : rendu progressif + réordonnancement tactile (poignée ⇅).
+export default function TrackList({
+  tracks,
+  currentId,
+  playing,
+  selecting,
+  selected,
+  onRowClick,
+  onMore,
+  reorderable = false,
+  onReorder,
+}) {
+  const [limit, setLimit] = useState(PAGE);
+  const [dropAt, setDropAt] = useState(-1);
+  const listRef = useRef(null);
+  const sentinel = useRef(null);
+  const drag = useRef(null);
+  const latest = useRef({});
+  latest.current = { onReorder };
+
+  // Nouvelle liste : on repart de la première page
+  useEffect(() => setLimit(PAGE), [tracks]);
+
+  // Lignes ajoutées au fil du défilement (évite de monter des milliers de nœuds d'un coup)
+  useEffect(() => {
+    if (limit >= tracks.length || !sentinel.current) return;
+    const io = new IntersectionObserver(
+      (entries) => entries[0].isIntersecting && setLimit((l) => l + PAGE),
+      { rootMargin: '600px' }
+    );
+    io.observe(sentinel.current);
+    return () => io.disconnect();
+  }, [limit, tracks.length]);
+
+  // Poignée : on commence à glisser. Le pointeur est capturé, donc le geste suit le doigt.
+  const onHandleDown = useCallback((e, index) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const el = e.currentTarget.closest('li');
+    drag.current = { from: index, to: index, startY: e.clientY, el };
+    el.classList.add('dragging');
+  }, []);
+
+  // Déplacement : la ligne suit le doigt (transform), l'emplacement cible est calculé à partir des centres
+  const onHandleMove = useCallback((e) => {
+    const d = drag.current;
+    if (!d) return;
+    d.el.style.transform = `translate3d(0, ${e.clientY - d.startY}px, 0)`;
+
+    const others = [...listRef.current.querySelectorAll('li.trk')].filter((li) => li !== d.el);
+    const to = others.filter((li) => {
+      const r = li.getBoundingClientRect();
+      return (r.top + r.bottom) / 2 < e.clientY;
+    }).length;
+    if (to !== d.to) {
+      d.to = to;
+      setDropAt(to);
+    }
+
+    // Défilement automatique près des bords de l'écran
+    const box = listRef.current.closest('.content');
+    if (box) {
+      if (e.clientY < 120) box.scrollBy(0, -12);
+      else if (e.clientY > window.innerHeight - 180) box.scrollBy(0, 12);
+    }
+  }, []);
+
+  const onHandleUp = useCallback(() => {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    d.el.style.transform = '';
+    d.el.classList.remove('dragging');
+    setDropAt(-1);
+    if (d.to !== d.from) latest.current.onReorder?.(d.from, d.to);
+  }, []);
+
+  const shown = tracks.slice(0, limit);
+
   return (
-    <ul className="group track-list">
-      {tracks.map((t, i) => {
-        const isCur = t.id === currentId;
-        const isSel = selected.has(t.id);
-        return (
-          <li
+    <>
+      <ul className="list" ref={listRef}>
+        {shown.map((t, i) => (
+          <TrackRow
             key={t.id}
-            className={`row track ${isCur ? 'current' : ''} ${isSel ? 'selected' : ''}`}
-            style={{ '--i': Math.min(i, 14) }}
-            onClick={() => onRowClick(t, i)}
-          >
-            {selecting && <span className={`check ${isSel ? 'on' : ''}`}>{isSel ? '✓' : ''}</span>}
-            <Artwork blob={t.cover} seed={t.title} size={48} radius={14} />
-            <div className="row-text">
-              <div className="row-title">
-                {t.title}
-                {t.kind === 'video' && <span className="vid-badge" title="Vidéo">🎬</span>}
-              </div>
-              <div className="row-sub muted">
-                {t.artist || t.fileName}
-                {t.album ? ` · ${t.album}` : ''}
-              </div>
-              {t.tags?.length > 0 && (
-                <div className="tag-line">
-                  {t.tags.slice(0, 3).map((tag) => (
-                    <span key={tag} className="tag">
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            {t.favorite && <span className="star">★</span>}
-            {isCur ? <Equalizer playing={playing} /> : <span className="dur muted small">{formatTime(t.duration)}</span>}
-            {!selecting && (
-              <button
-                className="more"
-                aria-label="Plus d’options"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onMore(t);
-                }}
-              >
-                ⋯
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+            track={t}
+            index={i}
+            isCur={t.id === currentId}
+            curPlaying={t.id === currentId && playing}
+            isSel={selected.has(t.id)}
+            selecting={selecting}
+            reorderable={reorderable}
+            dropHere={dropAt === i}
+            onRowClick={onRowClick}
+            onMore={onMore}
+            onHandleDown={onHandleDown}
+            onHandleMove={onHandleMove}
+            onHandleUp={onHandleUp}
+          />
+        ))}
+      </ul>
+      {limit < tracks.length && <div ref={sentinel} className="list-sentinel" aria-hidden="true" />}
+    </>
   );
 }

@@ -114,7 +114,7 @@ export function useLibrary() {
     setReport({ ok, skipped });
   };
 
-  const importFiles = async (fileList) => runImport([...fileList].map((file) => ({ file, folderId: null })));
+  const importFiles = async (fileList, folderId = null) => runImport([...fileList].map((file) => ({ file, folderId })));
 
   // Importe un dossier entier et recrée son arborescence (sous-dossiers inclus)
   const importFolder = async (fileList) =>
@@ -168,6 +168,14 @@ export function useLibrary() {
     setTrackList(prev.map((t) => (t.artistIds.includes(id) ? { ...t, artistIds: t.artistIds.filter((x) => x !== id) } : t)));
     await Promise.all(tracksRef.current.filter((t, i) => t !== prev[i]).map(saveTrack));
   };
+
+  // Tri et ordre libre des dossiers, ordre libre des playlists
+  const setFolderSort = (id, sortMode) =>
+    commit('folders', get('folders').map((f) => (f.id === id ? { ...f, sortMode } : f)));
+  const setFolderOrder = (id, order) =>
+    commit('folders', get('folders').map((f) => (f.id === id ? { ...f, order, sortMode: 'manual' } : f)));
+  const setPlaylistOrder = (id, ids) =>
+    commit('playlists', get('playlists').map((p) => (p.id === id ? { ...p, trackIds: ids } : p)));
 
   // Dossiers
   const createFolder = (data) => {
@@ -233,6 +241,9 @@ export function useLibrary() {
     importing,
     importFiles,
     importFolder,
+    setFolderSort,
+    setFolderOrder,
+    setPlaylistOrder,
     report,
     setReport,
     applyEdit,

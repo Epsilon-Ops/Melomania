@@ -1,29 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { playbackStore } from '../lib/playbackStore';
+import { makeFallbackArt } from '../lib/artwork';
 
-// Deux éléments audio : pendant un fondu, l'ancienne piste baisse pendant que
-// la nouvelle monte. Les volumes sont mis à jour via requestAnimationFrame.
+// Deux éléments audio : pendant un fondu, l'ancienne piste baisse pendant que la nouvelle monte.
 export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
   const elsRef = useRef(null);
   if (!elsRef.current) elsRef.current = [new Audio(), new Audio()];
   const els = elsRef.current;
 
-  const act = useRef(0); // emplacement (0 ou 1) de l'élément qui joue
+  const act = useRef(0);
   const urls = useRef([null, null]);
-  const loadedId = useRef(null); // piste chargée sur l'élément actif
-  const fade = useRef(null); // fondu en cours { from, to, start, dur }
+  const loadedId = useRef(null);
+  const fade = useRef(null);
   const raf = useRef(0);
-  const intent = useRef(false); // lancer automatiquement la piste chargée
+  const intent = useRef(false);
   const handlers = useRef({});
+  const mediaUrl = useRef(null);
 
   const [queue, setQueue] = useState([]);
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState('off'); // 'off' | 'all' | 'one'
-  // Volume de l'application (persisté). Le volume système ne peut pas être piloté depuis le web.
-  const [volume, setVolumeState] = useState(() => Number(localStorage.getItem('mp.volume') ?? 1));
+  const [repeat, setRepeat] = useState('off');
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem('mp.volume') ?? 1));
   const masterRef = useRef(volume);
 
   const current = queue[index] ?? null;
@@ -83,8 +82,7 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
     loadedId.current = track.id;
     fade.current = { from, to, start: performance.now(), dur: fadeSec * 1000 };
     setIndex(i);
-    setTime(0);
-    setDuration(track.duration || 0);
+    playbackStore.set({ time: 0, duration: track.duration || 0 });
 
     const tick = (now) => {
       const f = fade.current;
@@ -98,7 +96,6 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
     raf.current = requestAnimationFrame(tick);
   };
 
-  // Appelé à chaque timeupdate : déclenche le fondu quand la fin approche
   const onTime = (el) => {
     if (!crossfade || fade.current || repeat === 'one') return;
     const d = el.duration;
@@ -136,7 +133,7 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
 
   handlers.current = { next, prev, onTime };
 
-  // Événements des deux éléments (seul l'élément actif met à jour l'interface)
+  // Événements audio : seul l'élément actif alimente l'état
   useEffect(() => {
     const cleanups = els.map((el, slot) => {
       const isActive = () => act.current === slot;
@@ -145,10 +142,10 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
         pause: () => isActive() && setPlaying(false),
         timeupdate: () => {
           if (!isActive()) return;
-          setTime(el.currentTime);
+          playbackStore.set({ time: el.currentTime });
           handlers.current.onTime?.(el);
         },
-        loadedmetadata: () => isActive() && setDuration(Number.isFinite(el.duration) ? el.duration : 0),
+        loadedmetadata: () => isActive() && playbackStore.set({ duration: Number.isFinite(el.duration) ? el.duration : 0 }),
         ended: () => isActive() && handlers.current.next(true),
       };
       Object.entries(on).forEach(([e, fn]) => el.addEventListener(e, fn));
@@ -158,10 +155,11 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
       cleanups.forEach((f) => f());
       els.forEach((el) => el.pause());
       cancelAnimationFrame(raf.current);
+      if (mediaUrl.current) URL.revokeObjectURL(mediaUrl.current);
     };
   }, []);
 
-  // Applique le volume au morceau en cours (sans casser un fondu en cours)
+  // Volume de l'application (persisté). Le volume système n'est pas accessible depuis le web.
   useEffect(() => {
     masterRef.current = volume;
     if (!fade.current) active().volume = volume;
@@ -174,29 +172,42 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
       endFade();
       clearSlot(act.current);
       loadedId.current = null;
-      setTime(0);
-      setDuration(0);
+      playbackStore.set({ time: 0, duration: 0 });
       return;
     }
     if (loadedId.current === current.id) return;
     endFade();
     setSrc(act.current, current);
     loadedId.current = current.id;
-    setTime(0);
-    setDuration(current.duration || 0);
+    playbackStore.set({ time: 0, duration: current.duration || 0 });
     if (intent.current) active().play().catch(() => {});
     intent.current = false;
   }, [current?.id]);
 
-  // Contrôles système (écran verrouillé, casque, voiture)
+  // Écran verrouillé, notifications, casque, voiture : on transmet la vraie pochette du titre
   useEffect(() => {
     if (!current || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
-    ms.metadata = new MediaMetadata({ title: current.title, artist: current.artist, album: current.album });
+    let alive = true;
+    (async () => {
+      const blob = current.cover ?? (await makeFallbackArt(current.title));
+      if (!alive) return;
+      if (mediaUrl.current) URL.revokeObjectURL(mediaUrl.current);
+      mediaUrl.current = URL.createObjectURL(blob);
+      ms.metadata = new MediaMetadata({
+        title: current.title,
+        artist: current.artist,
+        album: current.album,
+        artwork: [{ src: mediaUrl.current, sizes: '512x512', type: blob.type || 'image/png' }],
+      });
+    })();
     ms.setActionHandler('play', () => active().play().catch(() => {}));
     ms.setActionHandler('pause', () => active().pause());
     ms.setActionHandler('nexttrack', () => handlers.current.next());
     ms.setActionHandler('previoustrack', () => handlers.current.prev());
+    return () => {
+      alive = false;
+    };
   }, [current?.id]);
 
   const toggle = () => {
@@ -237,30 +248,29 @@ export function usePlayback({ crossfade = false, fadeSec = 3 } = {}) {
 
   const seek = (t) => {
     active().currentTime = t;
-    setTime(t);
+    playbackStore.set({ time: t });
   };
 
   const cycleRepeat = () => setRepeat((r) => (r === 'off' ? 'all' : r === 'all' ? 'one' : 'off'));
 
-  return {
-    current,
-    queue,
-    index,
-    playing,
-    time,
-    duration,
-    shuffle,
-    repeat,
-    setShuffle,
-    cycleRepeat,
-    playAt,
-    toggle,
-    next: () => next(false),
-    prev,
-    seek,
-    playNext,
-    addToQueue,
-    volume,
-    setVolume: setVolumeState,
-  };
+  // Actions aux identités stables : les composants mémoïsés ne se redessinent pas inutilement
+  const latest = useRef({});
+  latest.current = { toggle, next: () => next(false), prev, seek, playAt, playNext, addToQueue, cycleRepeat, setVolume, setShuffle };
+  const actions = useMemo(
+    () => ({
+      toggle: () => latest.current.toggle(),
+      next: () => latest.current.next(),
+      prev: () => latest.current.prev(),
+      seek: (t) => latest.current.seek(t),
+      playAt: (l, i) => latest.current.playAt(l, i),
+      playNext: (t) => latest.current.playNext(t),
+      addToQueue: (t) => latest.current.addToQueue(t),
+      cycleRepeat: () => latest.current.cycleRepeat(),
+      setVolume: (v) => latest.current.setVolume(v),
+      setShuffle: (v) => latest.current.setShuffle(v),
+    }),
+    []
+  );
+
+  return { current, queue, index, playing, shuffle, repeat, volume, ...actions };
 }

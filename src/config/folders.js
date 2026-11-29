@@ -1,16 +1,16 @@
-import folderSvg from '../assets/icons/folder.svg?raw';
-import musicSvg from '../assets/icons/music.svg?raw';
-import starSvg from '../assets/icons/star.svg?raw';
-import heartSvg from '../assets/icons/heart.svg?raw';
-import discSvg from '../assets/icons/disc.svg?raw';
-import micSvg from '../assets/icons/mic.svg?raw';
-import noteSvg from '../assets/icons/note.svg?raw';
-import music_diskSvg from '../assets/icons/music_disk.svg?raw';
-import music_folderSvg from '../assets/icons/music_folder.svg?raw';
-import music_librarySvg from '../assets/icons/music_library.svg?raw';
-import music_pixelSvg from '../assets/icons/music_pixel.svg?raw';
-import sonic_classicSvg from '../assets/icons/sonic_classic.svg?raw';
-import sonic_modernSvg from '../assets/icons/sonic_modern.svg?raw';
+import folderSvg from '../assets/icons/classic_icons/folder.svg?raw';
+import musicSvg from '../assets/icons/classic_icons/music.svg?raw';
+import starSvg from '../assets/icons/classic_icons/star.svg?raw';
+import heartSvg from '../assets/icons/classic_icons/heart.svg?raw';
+import discSvg from '../assets/icons/classic_icons/disc.svg?raw';
+import micSvg from '../assets/icons/classic_icons/mic.svg?raw';
+import noteSvg from '../assets/icons/music_icons/note.svg?raw';
+import musicDiskSvg from '../assets/icons/music_icons/music_disk.svg?raw';
+import musicFolderSvg from '../assets/icons/music_icons/music_folder.svg?raw';
+import musicLibrarySvg from '../assets/icons/music_icons/music_library.svg?raw';
+import musicPixelSvg from '../assets/icons/music_icons/music_pixel.svg?raw';
+import sonicClassicSvg from '../assets/icons/sonic_icons/sonic_classic.svg?raw';
+import sonicModernSvg from '../assets/icons/sonic_icons/sonic_modern.svg?raw';
 
 // Couleurs proposées pour les dossiers : modifiez, ajoutez ou supprimez des entrées.
 export const FOLDER_COLORS = [
@@ -40,8 +40,7 @@ export const FOLDER_COLORS = [
   { id: 'slate', label: 'Ardoise', color: '#64748b' },
 ];
 
-// Icônes proposées : clé -> contenu SVG (fichiers dans src/assets/icons).
-// Pour ajouter une icône : déposez un .svg dans assets/icons, importez-le ici et ajoutez-le à l'objet.
+// Icônes proposées : clé -> contenu SVG (fichiers dans src/assets/icons/<pack>/).
 export const FOLDER_ICONS = {
   folder: folderSvg,
   music: musicSvg,
@@ -50,53 +49,13 @@ export const FOLDER_ICONS = {
   disc: discSvg,
   mic: micSvg,
   note: noteSvg,
-  sonic_classic: sonic_classicSvg,
-  sonic_modern: sonic_modernSvg,
-  music_library: music_librarySvg,
-  music_folder: music_folderSvg,
-  music_pixel: music_pixelSvg,
-  music_disk: music_diskSvg,
+  sonic_classic: sonicClassicSvg,
+  sonic_modern: sonicModernSvg,
+  music_library: musicLibrarySvg,
+  music_folder: musicFolderSvg,
+  music_pixel: musicPixelSvg,
+  music_disk: musicDiskSvg,
 };
-
-/*
-  heart: heartSvg,
-  disc: discSvg,
-  mic: micSvg,
-  image: imageSvg,
-  video: videoSvg,
-  camera: cameraSvg,
-  headphones: headphonesSvg,
-  radio: radioSvg,
-  podcast: podcastSvg,
-  guitar: guitarSvg,
-  piano: pianoSvg,
-  speaker: speakerSvg,
-  playlist: playlistSvg,
-  microphone: microphoneSvg,
-  vinyl: vinylSvg,
-  album: albumSvg,
-  bookmark: bookmarkSvg,
-  clock: clockSvg,
-  calendar: calendarSvg,
-  tag: tagSvg,
-  archive: archiveSvg,
-  book: bookSvg,
-  document: documentSvg,
-  link: linkSvg,
-  globe: globeSvg,
-  headphones: headphonesSvg,
-  volume: volumeSvg,
-  sparkles: sparklesSvg,
-  trophy: trophySvg,
-  flame: flameSvg,
-  moon: moonSvg,
-  sun: sunSvg,
-  smile: smileSvg,
-  gift: giftSvg,
-  coffee: coffeeSvg,
-  gamepad: gamepadSvg,
-  headphones: headphonesSvg,
-*/
 
 export const DEFAULT_FOLDER_STYLE = { color: 'coral', icon: 'folder' };
 
