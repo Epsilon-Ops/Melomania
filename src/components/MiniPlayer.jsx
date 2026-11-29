@@ -7,7 +7,7 @@ const stop = (fn) => (e) => {
   fn();
 };
 
-// Mini-lecteur : seule la barre de progression se met à jour, le reste est mémoïsé
+// Mini-lecteur flottant : seule sa barre de progression se met à jour (transform, pas width)
 const MiniPlayer = memo(function MiniPlayer({ track, playing, onOpen, onToggle, onNext }) {
   const { time, duration } = usePlaybackProgress();
   if (!track) return null;
@@ -15,18 +15,18 @@ const MiniPlayer = memo(function MiniPlayer({ track, playing, onOpen, onToggle, 
 
   return (
     <div className={`mini ${playing ? 'is-playing' : ''}`} role="button" tabIndex={0} onClick={onOpen}>
-      <div className="mini-bar">
+      <div className="mini-prog">
         <i style={{ transform: `scaleX(${ratio})` }} />
       </div>
-      <Artwork blob={track.cover} seed={track.title} size={52} radius={16} />
-      <div className="mini-text">
+      <Artwork blob={track.cover} seed={track.title} size={50} radius={16} className="mini-art" />
+      <div className="mini-info">
         <div className="mini-title">{track.title}</div>
-        <div className="mini-artist">{track.artist}</div>
+        <div className="mini-sub">{track.artist}</div>
       </div>
-      <button className="mini-btn play" aria-label={playing ? 'Pause' : 'Lecture'} onClick={stop(onToggle)}>
+      <button className="mini-play" aria-label={playing ? 'Pause' : 'Lecture'} onClick={stop(onToggle)}>
         {playing ? '❚❚' : '▶'}
       </button>
-      <button className="mini-btn" aria-label="Suivant" onClick={stop(onNext)}>
+      <button className="mini-next" aria-label="Suivant" onClick={stop(onNext)}>
         ⏭
       </button>
     </div>

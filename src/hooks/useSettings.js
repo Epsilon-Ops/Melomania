@@ -1,33 +1,45 @@
 import { useEffect, useState } from 'react';
 import { load, save } from '../lib/storage';
-import { THEMES } from '../config/themes';
+import { THEMES, DEFAULT_COLORS } from '../config/themes';
 
 const KEY = 'mp.settings';
 const DEFAULTS = {
   themeId: 'diamond',
-  crossfade: false,
-  fadeSec: 3,
+  transition: 'off', // 'off' | 'fade' | 'crossonority' | 'dj'
+  djBars: 8,
+  visualizer: false,
+  resume: true,
   carMode: false,
-  fx: 'full', // 'full' | 'light' : désactive les animations décoratives
+  fx: 'full', // 'full' | 'light'
 };
 
+// Écrit les 4 couleurs du thème dans les variables CSS --c1 à --c4
+export function setThemeVars(colors) {
+  const st = document.documentElement.style;
+  colors.forEach((c, i) => st.setProperty(`--c${i + 1}`, c));
+}
+
 export function useSettings() {
-  const [settings, setSettings] = useState(() => ({ ...DEFAULTS, ...load(KEY, {}) }));
+  const [settings, setSettings] = useState(() => {
+    const old = load(KEY, {});
+    const s = { ...DEFAULTS, ...old };
+    if (old.crossfade && !old.transition) s.transition = 'fade';
+    if (!THEMES.some((t) => t.id === s.themeId)) s.themeId = 'diamond';
+    return s;
+  });
 
   useEffect(() => {
     save(KEY, settings);
-    document.documentElement.dataset.fx = settings.fx;
+    const r = document.documentElement;
+    r.dataset.fx = settings.fx;
+    r.dataset.theme = settings.themeId;
   }, [settings]);
 
   useEffect(() => {
-    const theme = THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
-    const style = document.documentElement.style;
-    style.setProperty('--accent', theme.accent);
-    style.setProperty('--accent-2', theme.accent2);
-    style.setProperty('--shadow-col', theme.shadow);
+    const t = THEMES.find((x) => x.id === settings.themeId);
+    setThemeVars(t?.colors ?? DEFAULT_COLORS);
   }, [settings.themeId]);
 
   const update = (patch) => setSettings((s) => ({ ...s, ...patch }));
-
   return { settings, update };
 }

@@ -77,6 +77,7 @@ export async function readTrack(file, probe = {}) {
     fileName: file.name,
     file,
     kind: probe.isVideo ? 'video' : 'audio',
+    size: file.size,
     title: common.title || fbTitle.trim(),
     artistNames: names,
     artistIds: [],

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAllTracks, saveTrack, deleteTrack, getAllCovers, saveCover, deleteCover } from '../lib/db';
+import { getAllTracks, saveTrack, deleteTrack, getAllCovers, saveCover, deleteCover, takePending } from '../lib/db';
 import { readTrack, probeMedia } from '../lib/metadata';
 import { DEFAULT_FOLDER_STYLE } from '../config/folders';
 import { load, save } from '../lib/storage';
@@ -78,8 +78,15 @@ export function useLibrary() {
     const probe = await probeMedia(file);
     if (!probe) return false; // format non lisible : ignoré
     const { artistNames, ...track } = await readTrack(file, probe);
-    track.artistIds = resolveArtistIds(artistNames);
-    track.folderId = folderId;
+    // Titre restauré depuis une sauvegarde : on reprend son id, ses playlists et son rangement
+    const pend = await takePending(`${file.name}|${file.size}`);
+    if (pend) {
+      const { key, cover, ...meta } = pend;
+      Object.assign(track, meta, { file, cover: cover ?? track.cover, size: file.size });
+    } else {
+      track.artistIds = resolveArtistIds(artistNames);
+      track.folderId = folderId;
+    }
     await saveTrack(track);
     setTrackList([...tracksRef.current, track]);
     return true;

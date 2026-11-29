@@ -1,0 +1,6 @@
+- Mode Crossonority (Des transitions automatiques entre les morceaux selon leur BPM et leur tonalité.)
+- Mode DJ (Mixage les morceaux comme un véritable DJ.)
+- Replay Intelligent (Reprendre exactement là où tu t'étais arrêté)
+- Pochette Dynamique (L'interface change selon la pochette de l'album écouté.)
+- Visualizer (Animations réactives au rythme de la musique.)
+- Widgets (Des widgets pour l'écran d'accueil.)

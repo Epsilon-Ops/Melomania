@@ -1,43 +1,54 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLibrary } from './hooks/useLibrary';
 import { usePlayback } from './hooks/usePlayback';
-import { useSettings } from './hooks/useSettings';
-import Header from './components/Header';
-import TabBar from './components/TabBar';
+import { useSettings, setThemeVars } from './hooks/useSettings';
+import { DEFAULT_COLORS } from './config/themes';
+import { getFolderColor } from './config/folders';
+import { flattenFolders } from './lib/folderTree';
+import { SORTERS, SORT_LABELS, FOLDER_SORT_LABELS, applyManual } from './lib/sorting';
+import { takeSharedFiles } from './lib/share';
+import { ACCEPT } from './lib/metadata';
+import { burst } from './lib/burst';
+import { ensurePersistent } from './lib/persist';
+import { analyzeTrack } from './lib/analyze';
+import { paletteOf } from './lib/palette';
+import { loadSession } from './lib/resume';
+import { exportBackup, importBackup } from './lib/backup';
+import Nav from './components/Nav';
+import Topbar from './components/Topbar';
+import TrackPage from './components/TrackPage';
+import BulkBar from './components/BulkBar';
 import MiniPlayer from './components/MiniPlayer';
 import FullPlayer from './components/FullPlayer';
 import CarMode from './components/CarMode';
-import TrackList from './components/TrackList';
-import BulkBar from './components/BulkBar';
-import ListsView from './components/ListsView';
-import ArtistsView from './components/ArtistsView';
-import FolderStrip from './components/FolderStrip';
-import OptionsPanel from './components/OptionsPanel';
 import TrackMenu from './components/TrackMenu';
 import TrackEditor from './components/TrackEditor';
 import PlaylistForm from './components/PlaylistForm';
 import FolderForm from './components/FolderForm';
 import ArtistForm from './components/ArtistForm';
 import ListPicker from './components/ListPicker';
+import ArtistsView from './components/ArtistsView';
 import StorageSheet from './components/StorageSheet';
-import { flattenFolders } from './lib/folderTree';
-import { formatTotal } from './lib/format';
-import { getFolderColor } from './config/folders';
-import { takeSharedFiles } from './lib/share';
-import { ACCEPT } from './lib/metadata';
-import { burst } from './lib/burst';
-import { SORTERS, SORT_LABELS, FOLDER_SORT_LABELS, applyManual } from './lib/sorting';
+import HomeView from './views/HomeView';
+import ListsView from './views/ListsView';
+import SettingsView from './views/SettingsView';
+import { FoldersRoot, FolderHead, SortSheet, FOLDER_SORT_LABEL } from './views/FoldersView';
 
-const TITLES = {
-  library: 'Musique',
-  favorites: 'Favoris',
-  artists: 'Artistes',
-  folders: 'Dossiers',
-  lists: 'Listes',
-  options: 'Réglages',
+// Onglet actif selon le type de page
+const TAB_OF = {
+  home: 'home',
+  library: 'music',
+  favorites: 'music',
+  artists: 'music',
+  artist: 'music',
+  folders: 'folders',
+  folder: 'folders',
+  lists: 'lists',
+  pl: 'lists',
+  tag: 'lists',
+  options: 'settings',
 };
-const TAB_HOME = { music: 'library', folders: 'folders', lists: 'lists', settings: 'options' };
-const TAB_OF = { folders: 'folders', folder: 'folders', lists: 'lists', pl: 'lists', tag: 'lists', options: 'settings' };
+const TAB_HOME = { home: 'home', music: 'library', folders: 'folders', lists: 'lists', settings: 'options' };
 const MUSIC_CHIPS = [
   ['library', 'Titres'],
   ['favorites', 'Favoris'],
@@ -47,16 +58,20 @@ const MUSIC_CHIPS = [
 export default function App() {
   const lib = useLibrary();
   const { settings, update } = useSettings();
-  const pb = usePlayback({ crossfade: settings.crossfade, fadeSec: settings.fadeSec });
+  const pb = usePlayback({
+    mode: settings.transition,
+    fadeSec: 3,
+    djBars: settings.djBars,
+    graph: settings.transition === 'dj' || settings.visualizer,
+    resume: settings.resume,
+  });
 
   const fileRef = useRef(null);
   const folderRef = useRef(null);
   const pendingFolder = useRef(null);
   const contentRef = useRef(null);
 
-  // Route : 'library' | 'favorites' | 'artists' | 'artist:<id>' | 'folders' | 'folder:<id>'
-  //         | 'lists' | 'pl:<id>' | 'tag:<nom>' | 'options'
-  const [route, setRoute] = useState('library');
+  const [route, setRoute] = useState('home');
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState('title');
@@ -70,7 +85,7 @@ export default function App() {
 
   const [kind, ...rest] = route.split(':');
   const param = rest.join(':');
-  const tab = TAB_OF[kind] ?? 'music';
+  const tab = TAB_OF[kind] ?? 'home';
 
   const go = useCallback((r) => {
     setRoute(r);
@@ -80,22 +95,72 @@ export default function App() {
     setSelected(new Set());
     contentRef.current?.scrollTo({ top: 0 });
   }, []);
-
   const close = useCallback(() => setModal(null), []);
+  const openPlayer = () => (settings.carMode ? setCarOpen(true) : setFullOpen(true));
 
-  // Fichiers reçus via « Partager » : import automatique au lancement
+  // Fichiers reçus via « Partager » (PWA installée sur Android)
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('shared')) return;
     history.replaceState(null, '', window.location.pathname);
     takeSharedFiles().then((files) => files.length && lib.importFiles(files));
   }, []);
 
-  // Petite fête visuelle quand un import réussit
   useEffect(() => {
     if (lib.report?.ok) burst();
   }, [lib.report]);
 
-  // Données dérivées (mémoïsées : elles ne sont recalculées que si la bibliothèque change)
+  useEffect(() => {
+    ensurePersistent();
+  }, []);
+
+  // Analyse BPM / tonalité, un titre à la fois, en arrière-plan
+  const analysisFailed = useRef(new Set());
+  const [analysisKick, setAnalysisKick] = useState(0);
+  const analysisBusy = useRef(false);
+  useEffect(() => {
+    if (analysisBusy.current) return;
+    const todo = lib.tracks.find((t) => !t.analysis && !analysisFailed.current.has(t.id) && t.file.size < 80e6);
+    if (!todo) return;
+    const h = setTimeout(async () => {
+      analysisBusy.current = true;
+      try {
+        const analysis = await analyzeTrack(todo.file);
+        lib.applyEdit([todo.id], { set: { analysis } });
+      } catch {
+        analysisFailed.current.add(todo.id);
+        setAnalysisKick((k) => k + 1);
+      } finally {
+        analysisBusy.current = false;
+      }
+    }, 1500);
+    return () => clearTimeout(h);
+  }, [lib.tracks, analysisKick]);
+
+  // Thème « Pochette » : les couleurs et le fond suivent le titre en cours
+  useEffect(() => {
+    const st = document.documentElement.style;
+    if (settings.themeId !== 'cover') {
+      st.removeProperty('--dyn-img');
+      return;
+    }
+    const cover = pb.current?.cover;
+    if (!cover) {
+      setThemeVars(DEFAULT_COLORS);
+      st.removeProperty('--dyn-img');
+      return;
+    }
+    let alive = true;
+    paletteOf(cover).then((p) => {
+      if (!alive) return;
+      setThemeVars(p.colors);
+      st.setProperty('--dyn-img', `url("${p.bg}")`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pb.current?.id, settings.themeId]);
+
+  // Données dérivées
   const artistsById = useMemo(() => new Map(lib.artists.map((a) => [a.id, a])), [lib.artists]);
   const tracks = useMemo(
     () =>
@@ -117,6 +182,19 @@ export default function App() {
   const playlist = kind === 'pl' ? lib.playlists.find((p) => p.id === param) : null;
   const artist = kind === 'artist' ? artistsById.get(param) : null;
   const folderMode = folder?.sortMode ?? 'manual';
+
+  // Restauration de la session (file et position du dernier lancement, en pause)
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current || !lib.tracks.length) return;
+    restoredRef.current = true;
+    const s = loadSession();
+    if (!s?.ids?.length) return;
+    const list = s.ids.map((id) => byId.get(id)).filter(Boolean);
+    if (!list.length) return;
+    const cur = list.findIndex((t) => t.id === s.ids[s.index]);
+    pb.restore(list, Math.max(0, cur), s.time || 0);
+  }, [lib.tracks.length, byId]);
 
   const base = useMemo(() => {
     switch (kind) {
@@ -152,7 +230,6 @@ export default function App() {
   const totalSec = visible.reduce((s, t) => s + (t.duration || 0), 0);
   const reorderable = !query && !selecting && (kind === 'pl' || (kind === 'folder' && folderMode === 'manual'));
 
-  // Réordonnancement (glisser) : on reconstruit l'ordre complet et on le sauvegarde
   const onReorder = (from, to) => {
     const ids = visible.map((t) => t.id);
     const [moved] = ids.splice(from, 1);
@@ -191,7 +268,6 @@ export default function App() {
     exitSelect();
   };
 
-  // Raccourci clavier : Espace = lecture / pause
   useEffect(() => {
     const onKey = (e) => {
       if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) {
@@ -203,199 +279,210 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [pb.toggle]);
 
-  const countOfFolder = (fid) => tracks.filter((t) => t.folderId === fid).length;
+  const countOf = (fid) => tracks.filter((t) => t.folderId === fid).length;
 
-  // ---------- Contenus par onglet ----------
-
-  const listBlock = (extra) => (
-    <>
-      {extra}
-      <div className="toolbar">
-        {searching ? (
-          <input
-            autoFocus
-            className="search"
-            type="search"
-            placeholder="Titre, artiste, tag…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        ) : (
-          <span className="count">
-            {visible.length} titre(s) · {formatTotal(totalSec)}
-          </span>
-        )}
-        <button className="ib" aria-label="Rechercher" aria-pressed={searching} onClick={() => setSearching((s) => !s)}>
-          ⌕
-        </button>
-        {kind !== 'pl' && (
-          <select
-            className="sel"
-            aria-label="Trier"
-            value={kind === 'folder' ? folderMode : sort}
-            onChange={(e) => (kind === 'folder' ? lib.setFolderSort(folder.id, e.target.value) : setSort(e.target.value))}
-          >
-            {Object.entries(kind === 'folder' ? FOLDER_SORT_LABELS : SORT_LABELS).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          className={`ib ${selecting ? 'on' : ''}`}
-          aria-label="Sélection multiple"
-          aria-pressed={selecting}
-          onClick={() => (selecting ? exitSelect() : setSelecting(true))}
-        >
-          ☑
-        </button>
-      </div>
-
-      {selecting && (
-        <div className="sel-all">
-          <button className="btn small" onClick={() => setSelected(new Set(visible.map((t) => t.id)))}>
-            Tout sélectionner
-          </button>
-          <button className="btn small alt" onClick={() => setSelected(new Set())}>
-            Tout désélectionner
-          </button>
-        </div>
-      )}
-      {lib.importing > 0 && <div className="banner">Import de {lib.importing} fichier(s)…</div>}
-      {!lib.importing && lib.report && (
-        <button className="banner ok" onClick={() => lib.setReport(null)}>
-          ✅ {lib.report.ok} importé(s)
-          {lib.report.skipped ? ` · ⚠️ ${lib.report.skipped} ignoré(s), format non lisible` : ''}
-        </button>
-      )}
-
-      {visible.length > 0 ? (
-        <TrackList
-          tracks={visible}
-          currentId={pb.current?.id}
-          playing={pb.playing}
-          selecting={selecting}
-          selected={selected}
-          onRowClick={onRowClick}
-          onMore={onMore}
-          reorderable={reorderable}
-          onReorder={onReorder}
-        />
-      ) : (
-        <div className="empty">
-          <div className="empty-gem" aria-hidden="true">◆</div>
-          <p>{tracks.length || lib.tracks.length ? 'Aucun résultat' : 'Ajoutez vos fichiers audio ou vidéo pour commencer'}</p>
-        </div>
-      )}
-    </>
-  );
-
-  const musicTab = () => (
-    <>
-      {kind !== 'artist' && (
-        <div className="chips-row" role="tablist">
-          {MUSIC_CHIPS.map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={kind === id} className={`pill ${kind === id ? 'on' : ''}`} onClick={() => go(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      {kind === 'artists' ? (
-        <ArtistsView
-          artists={lib.artists}
-          countOf={(aid) => tracks.filter((t) => t.artistIds.includes(aid)).length}
-          onOpen={(aid) => go(`artist:${aid}`)}
-          onEdit={(a) => setModal({ type: 'artist', artist: a })}
-          onNew={() => setModal({ type: 'artist', artist: null })}
-        />
-      ) : (
-        listBlock()
-      )}
-    </>
-  );
-
-  const foldersTab = () => {
-    if (kind === 'folder' && folder) {
-      const subs = lib.folders.filter((f) => f.parentId === folder.id);
-      return listBlock(
-        <>
-          <FolderStrip
-            title="Sous-dossiers"
-            folders={subs}
-            countOf={countOfFolder}
-            onOpen={(fid) => go(`folder:${fid}`)}
-            onNew={() => setModal({ type: 'folder', mode: 'new', parentId: folder.id })}
-            emptyText="Aucun sous-dossier"
-          />
-          <div className="actions-row">
-            <button
-              className="btn small"
-              onClick={() => {
-                pendingFolder.current = folder.id;
-                fileRef.current?.click();
-              }}
-            >
-              + Ajouter des titres
-            </button>
-            <button className="btn small alt" onClick={() => setModal({ type: 'folder', mode: 'edit', folder })}>
-              Modifier
-            </button>
-          </div>
-        </>
-      );
+  const exportLib = async () => {
+    const blob = await exportBackup();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `melomania-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+  const importLib = async (file) => {
+    try {
+      await importBackup(file);
+      window.location.reload();
+    } catch (e) {
+      alert(e.message || 'Sauvegarde illisible');
     }
-    const roots = lib.folders.filter((f) => !f.parentId);
-    return (
-      <>
-        <FolderStrip
-          title="Vos dossiers"
-          folders={roots}
-          countOf={countOfFolder}
-          onOpen={(fid) => go(`folder:${fid}`)}
-          onNew={() => setModal({ type: 'folder', mode: 'new' })}
-          emptyText="Créez un dossier pour ranger vos titres"
-        />
-        <button className="btn alt wide mt" onClick={() => folderRef.current?.click()}>
-          📁 Importer un dossier entier
-        </button>
-      </>
-    );
   };
 
-  const listsTab = () =>
-    kind === 'lists' ? (
-      <ListsView
+  // ---------- En-tête ----------
+  const headers = {
+    home: { title: 'Accueil', large: true },
+    music: {
+      title: { library: 'Musique', favorites: 'Favoris', artists: 'Artistes' }[kind] ?? artist?.name ?? 'Musique',
+      large: kind === 'library' || kind === 'artists',
+      back: kind === 'artist' ? 'artists' : null,
+    },
+    folders: folder
+      ? { title: folder.name, back: folder.parentId ? `folder:${folder.parentId}` : 'folders' }
+      : { title: 'Dossiers', large: true },
+    lists:
+      kind === 'pl'
+        ? { title: playlist?.name ?? 'Liste', back: 'lists' }
+        : kind === 'tag'
+          ? { title: `#${param}`, back: 'lists' }
+          : { title: 'Listes', large: true },
+    settings: { title: 'Réglages', large: true },
+  }[tab];
+
+  const headerActions = (() => {
+    if (tab === 'music' && (kind === 'library' || kind === 'favorites'))
+      return (
+        <button className="ib" aria-label="Importer des fichiers" onClick={() => fileRef.current?.click()}>
+          ＋
+        </button>
+      );
+    if (folder)
+      return (
+        <button className="ib" aria-label="Modifier le dossier" onClick={() => setModal({ type: 'folder', mode: 'edit', folder })}>
+          ✎
+        </button>
+      );
+    if (playlist)
+      return (
+        <button className="ib" aria-label="Modifier la liste" onClick={() => setModal({ type: 'playlist', mode: 'rename', id: playlist.id, name: playlist.name })}>
+          ✎
+        </button>
+      );
+    if (artist)
+      return (
+        <button className="ib" aria-label="Modifier l’artiste" onClick={() => setModal({ type: 'artist', artist })}>
+          ✎
+        </button>
+      );
+    return null;
+  })();
+
+  // ---------- Pages ----------
+  const trackPageProps = {
+    query,
+    setQuery,
+    searching,
+    setSearching,
+    selecting,
+    onToggleSelecting: () => (selecting ? exitSelect() : setSelecting(true)),
+    onSelectAll: () => setSelected(new Set(visible.map((t) => t.id))),
+    onClearSelection: () => setSelected(new Set()),
+    tracks: visible,
+    totalSec,
+    currentId: pb.current?.id,
+    playing: pb.playing,
+    selected,
+    onRowClick,
+    onMore,
+    reorderable,
+    onReorder,
+  };
+
+  const notice =
+    lib.importing > 0 ? (
+      <div className="banner">Import de {lib.importing} fichier(s)…</div>
+    ) : lib.report ? (
+      <button className="banner ok" onClick={() => lib.setReport(null)}>
+        ✅ {lib.report.ok} importé(s)
+        {lib.report.skipped ? ` · ⚠️ ${lib.report.skipped} ignoré(s), format non lisible` : ''}
+      </button>
+    ) : null;
+
+  const musicChips = (
+    <div className="chips-row" role="tablist">
+      {MUSIC_CHIPS.map(([id, label]) => (
+        <button key={id} role="tab" aria-selected={kind === id} className={`pill ${kind === id ? 'on' : ''}`} onClick={() => go(id)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  let page = null;
+  if (tab === 'home') {
+    page = (
+      <HomeView
+        tracks={tracks}
+        pb={pb}
+        folders={lib.folders}
         playlists={lib.playlists}
-        tags={allTags}
-        onOpenPlaylist={(id) => go(`pl:${id}`)}
-        onNewPlaylist={() => setModal({ type: 'playlist', mode: 'new' })}
-        onOpenTag={(t) => go(`tag:${t}`)}
+        mode={settings.transition}
+        go={go}
+        onOpenPlayer={openPlayer}
+        onPlayFolder={(fid) => go(`folder:${fid}`)}
+      />
+    );
+  } else if (tab === 'music') {
+    page =
+      kind === 'artists' ? (
+        <>
+          {musicChips}
+          <ArtistsView
+            artists={lib.artists}
+            countOf={(aid) => tracks.filter((t) => t.artistIds.includes(aid)).length}
+            onOpen={(aid) => go(`artist:${aid}`)}
+            onEdit={(a) => setModal({ type: 'artist', artist: a })}
+            onNew={() => setModal({ type: 'artist', artist: null })}
+          />
+        </>
+      ) : (
+        <TrackPage
+          {...trackPageProps}
+          extra={kind === 'artist' ? null : musicChips}
+          notice={notice}
+          sortValue={sort}
+          sortOptions={SORT_LABELS}
+          onSort={setSort}
+          emptyText={tracks.length ? 'Aucun résultat' : 'Ajoutez vos fichiers audio ou vidéo pour commencer'}
+        />
+      );
+  } else if (tab === 'folders') {
+    page = folder ? (
+      <TrackPage
+        {...trackPageProps}
+        extra={
+          <FolderHead
+            folder={folder}
+            folders={lib.folders}
+            countOf={countOf}
+            onOpen={(fid) => go(`folder:${fid}`)}
+            onNewSub={() => setModal({ type: 'folder', mode: 'new', parentId: folder.id })}
+            onAddTracks={() => {
+              pendingFolder.current = folder.id;
+              fileRef.current?.click();
+            }}
+            onEdit={() => setModal({ type: 'folder', mode: 'edit', folder })}
+            onSortSettings={() => setModal({ type: 'folder-sort' })}
+            sortLabel={FOLDER_SORT_LABEL[folderMode] ?? 'Ordre libre'}
+          />
+        }
+        notice={notice}
+        emptyText="Ce dossier est vide. Ajoutez des titres ou glissez-y des fichiers."
       />
     ) : (
-      listBlock()
+      <FoldersRoot
+        folders={lib.folders}
+        countOf={countOf}
+        onOpen={(fid) => go(`folder:${fid}`)}
+        onNew={() => setModal({ type: 'folder', mode: 'new' })}
+        onImportFolder={() => folderRef.current?.click()}
+      />
     );
+  } else if (tab === 'lists') {
+    page =
+      kind === 'lists' ? (
+        <ListsView
+          playlists={lib.playlists}
+          tags={allTags}
+          onOpenPlaylist={(id) => go(`pl:${id}`)}
+          onNewPlaylist={() => setModal({ type: 'playlist', mode: 'new' })}
+          onOpenTag={(t) => go(`tag:${t}`)}
+        />
+      ) : (
+        <TrackPage {...trackPageProps} notice={notice} emptyText="Cette liste est vide. Ajoutez des titres depuis leur menu." />
+      );
+  } else {
+    page = (
+      <SettingsView
+        settings={settings}
+        update={update}
+        onOpenCar={() => setCarOpen(true)}
+        onExport={exportLib}
+        onImport={importLib}
+      />
+    );
+  }
 
-  const content = {
-    music: musicTab,
-    folders: foldersTab,
-    lists: listsTab,
-    settings: () => <OptionsPanel settings={settings} update={update} onOpenCar={() => setCarOpen(true)} />,
-  }[tab]();
-
-  // En-tête
-  const title = playlist?.name ?? folder?.name ?? artist?.name ?? (kind === 'tag' ? `#${param}` : TITLES[kind] ?? TITLES.library);
-  const backTo =
-    kind === 'folder' ? (folder?.parentId ? `folder:${folder.parentId}` : 'folders') : kind === 'artist' ? 'artists' : kind === 'pl' || kind === 'tag' ? 'lists' : null;
-  const headerEdit =
-    (folder && <button className="hdr-btn" aria-label="Modifier le dossier" onClick={() => setModal({ type: 'folder', mode: 'edit', folder })}>✎</button>) ||
-    (playlist && <button className="hdr-btn" aria-label="Modifier la playlist" onClick={() => setModal({ type: 'playlist', mode: 'rename', id: playlist.id, name: playlist.name })}>✎</button>) ||
-    (artist && <button className="hdr-btn" aria-label="Modifier l’artiste" onClick={() => setModal({ type: 'artist', artist })}>✎</button>) ||
-    null;
-
-  // ---------- Fenêtres modales ----------
-
+  // ---------- Fenêtres ----------
   const renderModal = () => {
     if (!modal) return null;
     switch (modal.type) {
@@ -434,8 +521,8 @@ export default function App() {
             tracks={editTracks}
             artists={lib.artists}
             allTags={allTags}
-            resolveArtists={lib.resolveArtistIds}
             covers={lib.covers}
+            resolveArtists={lib.resolveArtistIds}
             onAddCover={lib.addCover}
             onRemoveCover={lib.removeCover}
             onClose={close}
@@ -450,7 +537,7 @@ export default function App() {
       case 'playlist':
         return (
           <PlaylistForm
-            title={modal.mode === 'new' ? 'Nouvelle playlist' : 'Playlist'}
+            title={modal.mode === 'new' ? 'Nouvelle liste' : 'Liste'}
             initial={modal.name || ''}
             onClose={close}
             onSubmit={(name) => {
@@ -461,7 +548,7 @@ export default function App() {
             onDelete={
               modal.mode === 'rename'
                 ? () => {
-                    if (confirm('Supprimer cette playlist ? Les titres restent dans la bibliothèque.')) {
+                    if (confirm('Supprimer cette liste ? Les titres restent dans la bibliothèque.')) {
                       lib.deletePlaylist(modal.id);
                       close();
                       go('lists');
@@ -496,6 +583,17 @@ export default function App() {
             }
           />
         );
+      case 'folder-sort':
+        return (
+          <SortSheet
+            value={folderMode}
+            onClose={close}
+            onPick={(mode) => {
+              lib.setFolderSort(folder.id, mode);
+              close();
+            }}
+          />
+        );
       case 'artist':
         return (
           <ArtistForm
@@ -523,8 +621,8 @@ export default function App() {
       case 'pick-playlist':
         return (
           <ListPicker
-            title="Ajouter à une playlist"
-            emptyText="Créez d’abord une playlist dans l’onglet Listes."
+            title="Ajouter à une liste"
+            emptyText="Créez d’abord une liste dans l’onglet Listes."
             items={lib.playlists.map((p) => ({ id: p.id, label: p.name, count: p.trackIds.length }))}
             onClose={close}
             onPick={(pid) => {
@@ -577,18 +675,27 @@ export default function App() {
         lib.importFiles(e.dataTransfer.files, null);
       }}
     >
-      <TabBar tab={tab} onTab={(t) => go(TAB_HOME[t])} />
+      <div className="bg-prism" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
+      <div className="bg-cover" aria-hidden="true" />
 
-      <div className="shell">
-        <Header
-          title={title}
-          subtitle={kind === 'library' ? `${tracks.length} titre(s)` : undefined}
-          onBack={backTo ? () => go(backTo) : null}
-          actions={headerEdit}
+      <Nav tab={tab} onTab={(t) => go(TAB_HOME[t])} onImport={() => fileRef.current?.click()} />
+
+      <div className="stage">
+        <Topbar
+          title={headers.title}
+          large={!!headers.large}
+          onBack={headers.back ? () => go(headers.back) : null}
+          actions={headerActions}
         />
 
         <main className="content" ref={contentRef}>
-          {content}
+          <div className="page" key={route}>
+            {page}
+          </div>
         </main>
       </div>
 
@@ -606,13 +713,8 @@ export default function App() {
         />
       )}
 
-      <MiniPlayer
-        track={pb.current}
-        playing={pb.playing}
-        onOpen={() => (settings.carMode ? setCarOpen(true) : setFullOpen(true))}
-        onToggle={pb.toggle}
-        onNext={pb.next}
-      />
+      <MiniPlayer track={pb.current} playing={pb.playing} onOpen={openPlayer} onToggle={pb.toggle} onNext={pb.next} />
+
       {fullOpen && (
         <FullPlayer
           track={pb.current}
@@ -622,16 +724,31 @@ export default function App() {
           shuffle={pb.shuffle}
           repeat={pb.repeat}
           volume={pb.volume}
+          mode={settings.transition}
+          visualizer={settings.visualizer}
           actions={pb}
           onStorage={() => setStorageOpen(true)}
           onClose={() => setFullOpen(false)}
         />
       )}
-      {carOpen && <CarMode track={pb.current} playing={pb.playing} actions={pb} onClose={() => setCarOpen(false)} />}
+
+      {carOpen && (
+        <CarMode
+          track={pb.current}
+          playing={pb.playing}
+          queue={pb.queue}
+          index={pb.index}
+          mode={settings.transition}
+          visualizer={settings.visualizer}
+          actions={pb}
+          onClose={() => setCarOpen(false)}
+        />
+      )}
+
       {storageOpen && (
         <StorageSheet
           folders={lib.folders}
-          countOf={countOfFolder}
+          countOf={countOf}
           onOpenFolder={(id) => {
             setStorageOpen(false);
             setFullOpen(false);
